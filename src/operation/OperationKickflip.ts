@@ -7,6 +7,7 @@
  * 120 Hz skate simulation with combat, enemies, objectives and style layered on.
  */
 import * as THREE from 'three';
+import { GoreBurst } from '../effects/GoreBurst';
 import type {
   AbilityId,
   ArenaDefinition,
@@ -368,8 +369,9 @@ export class OperationKickflip {
   private lastHudFps = 60;
   private freeCameraDir = new THREE.Vector3();
   private tmpV = new THREE.Vector3();
-  private tmpV2 = new THREE.Vector3();
+  private gore!: GoreBurst;
   private hitMarkerTimer = 0;
+  private hitLabel = '';
   private propHitCount = 0;
   private slowMoActive = false;
   private cameraShakeImpulse = 0;
@@ -434,6 +436,7 @@ export class OperationKickflip {
     });
 
     this.vfx = new OperationVfx({ scene, quality });
+    this.gore = new GoreBurst(scene);
     if (!this.vfx.group.parent) scene.add(this.vfx.group);
 
     this.env = new OperationEnvironment({ scene, physics });
@@ -475,9 +478,6 @@ export class OperationKickflip {
           this.opAudio.playWeapon(profile, intensity);
         },
         onToast: (text: string) => this.ctx.toast(text, 'info', 1.6),
-        onHitmarker: () => {
-          this.hitMarkerTimer = 0.12;
-        },
       },
     });
 
@@ -685,11 +685,7 @@ export class OperationKickflip {
     if (!this.canAcceptGameplayInput()) return;
     if (e.button === 0) {
       e.preventDefault();
-      if (!this.physFireHeld) {
-        this.physFireHeld = true;
-        this.physFireHeld = true;
-      }
-      // firePressed tracked in consumeInput via edge detection/flag below
+      this.physFireHeld = true;
       this.firePressedEdge = true;
     } else if (e.button === 2) {
       e.preventDefault();
@@ -702,7 +698,7 @@ export class OperationKickflip {
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) {
       this.physFireHeld = false;
-      this.firePressedEdge = false;
+      // A complete click can land between physics steps. consumeInput owns the edge.
     } else if (e.button === 2) {
       this.physAimHeld = false;
     }
@@ -1106,6 +1102,8 @@ export class OperationKickflip {
   }
 
   private resetRunState(): void {
+    this.hitMarkerTimer = 0;
+    this.gore.clear();
     this.waveUpgrades = { ...DEFAULT_WAVE_UPGRADE_STATS };
     this.upgradeStacks = {};
     this.maxHealth = 100;
@@ -1198,7 +1196,7 @@ export class OperationKickflip {
     this.ctx.toast(`${OPERATION_MODES.find((m) => m.id === mode)?.name ?? mode} - LET'S GO.`, 'success', 2.4);
     this.opAudio.setMusicState?.({
       playing: true,
-      track: (mode === 'freedom-run' ? 'skate-punk' : mode === 'last-board-standing' ? 'industrial-rock' : mode === 'trick-or-die' ? 'hardcore' : 'breakbeat') as any,
+      track: this.currentTrackForMode() as any,
       intensity: 0.55,
       mode,
       bossActive: false,
@@ -1382,7 +1380,7 @@ export class OperationKickflip {
     this.ctx.toast(`${mission.codename}: ${mission.title}`, 'success', 3);
     this.opAudio.setMusicState?.({
       playing: true,
-      track: (mission.musicTrack || 'skate-punk') as any,
+      track: this.currentTrackForMode() as any,
       intensity: 0.65,
       mode: 'campaign',
       bossActive: false,
@@ -1516,6 +1514,11 @@ export class OperationKickflip {
       return;
     }
     if (type === 'enemy:damaged' || type === 'damaged') {
+      if (ev.damage > 0 && ev.position) {
+        this.gore.burst(ev.position, enemyBodyOffset(ev.archetypeId), ev.health <= 0 || ev.crit);
+      }
+      this.hitLabel = ev.health <= 0 ? 'KO!' : ev.damage > 0 ? `−${Math.ceil(ev.damage)}` : 'BLOCKED';
+      this.hitMarkerTimer = 0.35;
       this.opAudio.playEnemyHit?.(ev.element, ev.crit === true);
       return;
     }
@@ -1930,7 +1933,7 @@ export class OperationKickflip {
 
     // --- Camera aim + combat ------------------------------------------------
     const origin = this.tmpV.set(player.position.x, player.position.y + 1.55, player.position.z);
-    const aimDir = this.computeAimDirection(player);
+    const aimDir = this.computeAimDirection(origin);
     const enemyPort = this.makeEnemyPort();
     let combatResult: any = null;
     try {
@@ -1947,7 +1950,7 @@ export class OperationKickflip {
         enemies: enemyPort,
       });
     } catch (err) {
-      /* keep skating even if a weapon edge case throws */
+      console.error('[Operation] Combat update failed', err);
     }
     if (frame.cycleWeapon !== 0) this.opAudio.playWeaponSwitch?.();
     if (combatResult?.reloadStarted) this.opAudio.playReload?.(this.runtime?.weapon.audioProfile);
@@ -2039,51 +2042,27 @@ export class OperationKickflip {
     void bossActive;
   }
 
-  private computeAimDirection(player: Readonly<PlayerState>): THREE.Vector3 {
-    const dir = this.freeCameraDir;
-    // Prefer the camera's view direction, but blend toward the skater heading so
-    // stale camera frames during debug advance still aim sensibly.
-    this.ctx.camera.getWorldDirection(this.tmpV2);
-    const fwdX = -Math.sin(player.yaw);
-    const fwdZ = -Math.cos(player.yaw);
-    const dot = this.tmpV2.x * fwdX + this.tmpV2.z * fwdZ;
-    if (dot > 0.25 && Number.isFinite(dot)) {
-      dir.copy(this.tmpV2);
-    } else {
-      dir.set(fwdX, 0, fwdZ);
+  private computeAimDirection(origin: THREE.Vector3): THREE.Vector3 {
+    // Rank visible targets against the actual screen centre, even in free look.
+    // Resolve the direction from Terry only after accounting for camera offset.
+    const camera = this.ctx.camera;
+    const dir = camera.getWorldDirection(this.freeCameraDir);
+    let bestError = 0.14, nearest = Infinity;
+    let best: Vec3 | undefined;
+    for (const e of this.enemies.getSnapshots()) {
+      if (!e.alive) continue;
+      const y = e.position.y + enemyBodyOffset(e.archetypeId, e.bossId);
+      const dx = e.position.x - camera.position.x, dy = y - camera.position.y, dz = e.position.z - camera.position.z;
+      const depth = dx * dir.x + dy * dir.y + dz * dir.z;
+      if (depth < 0.1) continue;
+      const offset = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - depth * depth));
+      const error = Math.max(0, offset - enemyRadiusFor(e.archetypeId, e.bossId)) / depth;
+      if (error > bestError || (error === bestError && depth >= nearest)) continue;
+      bestError = error;
+      nearest = depth;
+      best = { x: e.position.x, y, z: e.position.z };
     }
-    dir.y = clamp(dir.y, -0.65, 0.65);
-    if (dir.lengthSq() < 1e-6) dir.set(fwdX, 0, fwdZ);
-    dir.normalize();
-    // Forgiving arcade aim assist: pull slightly toward the nearest living enemy
-    // inside a generous cone.
-    try {
-      const enemies = this.enemies.getSnapshots?.() ?? [];
-      const origin = this.tmpV;
-      const head = this.tmpV2;
-      let best: { id: string; dot: number; pos: { x: number; y: number; z: number } } | null = null;
-      for (const e of enemies) {
-        if (!e.alive) continue;
-        const bodyY = e.position.y + enemyBodyOffset(e.archetypeId, e.bossId);
-        const dx = e.position.x - origin.x;
-        const dy = bodyY - origin.y;
-        const dz = e.position.z - origin.z;
-        const len = Math.hypot(dx, dy, dz);
-        if (len < 0.2 || len > 42) continue;
-        const nd = (dx * dir.x + dy * dir.y + dz * dir.z) / len;
-        if (nd > 0.72 && (!best || nd > best.dot)) best = { id: e.id, dot: nd, pos: { x: e.position.x, y: bodyY, z: e.position.z } };
-      }
-      if (best) {
-        const dx = best.pos.x - origin.x;
-        const dy = best.pos.y - origin.y;
-        const dz = best.pos.z - origin.z;
-        const len = Math.hypot(dx, dy, dz) || 1;
-        head.set(dx / len, dy / len, dz / len);
-        dir.lerp(head, 0.62).normalize();
-      }
-    } catch {
-      /* ignore */
-    }
+    if (best) dir.copy(best).sub(origin).normalize();
     return dir;
   }
 
@@ -2684,6 +2663,7 @@ export class OperationKickflip {
     const firstPerson = this.ctx.getCameraView() === 'first';
     const blocking = this.isBlockingOverlay();
     // Independent camera shake slider: short-lived additive kick on fire/explosions/hits.
+    if (!blocking && this.ctx.getFlow() === 'playing') this.gore.update(clampDt);
     const shakeStrength = clamp(finite(this.ctx.settings.get().cameraShake, 1), 0, 1.5);
     if (this.cameraShakeImpulse > 0.001 && shakeStrength > 0 && !blocking && this.ctx.getFlow() === 'playing') {
       const t = this.simClock * 61;
@@ -2750,8 +2730,8 @@ export class OperationKickflip {
     }
 
     // Audio: volumes/mute, dynamic music state.
-    this.opAudio.update?.(clampDt);
     this.syncMusicState(mods);
+    this.opAudio.update?.(clampDt);
 
     // HUD snapshot
     this.lastHudFps = this.lastHudFps || 60;
@@ -2760,6 +2740,7 @@ export class OperationKickflip {
       this.ui.update?.(clampDt, hud, {
         abilities: this.style.getAbilityState?.(),
         reloadProgress: hud.weapon?.reloadProgress ?? 0,
+        hitLabel: this.hitMarkerTimer > 0 ? this.hitLabel : '',
         radio: this.radioLine,
       } as any);
     } catch {
@@ -2779,8 +2760,8 @@ export class OperationKickflip {
   }
 
   private syncMusicState(mods: StyleModifiers): void {
-    if (!this.active || this.activeMode === 'free') {
-      this.opAudio.setMusicState?.({ playing: false, track: this.currentTrackForMode() as any, intensity: 0, mode: this.activeMode, bossActive: false, overdrive: false, menu: false });
+    if (this.ctx.getFlow() !== 'playing' || !this.ctx.audio.isMusicPlaying()) {
+      if (this.opAudio.getMusicState().playing) this.opAudio.setMusicState({ playing: false });
       return;
     }
     const boss = !!this.enemies.getBossHud?.();
@@ -3024,6 +3005,7 @@ export class OperationKickflip {
   deactivate(): void {
     if (!this.active && this.activeMode === 'free') return;
     this.active = false;
+    this.gore.clear();
     this.activeMode = 'free';
     this.activeRun = null;
     this.mission = null;
@@ -3064,6 +3046,7 @@ export class OperationKickflip {
     this.pendingFreedomLap = false;
     this.clearBeacons();
     this.opAudio.setMusicState?.({ playing: false, track: this.currentTrackForMode() as any, intensity: 0, mode: 'free', bossActive: false, overdrive: false, menu: false });
+    this.ctx.audio.setExternalMusic(false);
   }
 
   onResize(): void {
@@ -3104,6 +3087,7 @@ export class OperationKickflip {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.gore.dispose();
     this.removeListeners();
     this.unsubSettings?.();
     for (const off of this.eventUnsubs) {
@@ -3176,8 +3160,6 @@ type OperationMasterySandbox = {
   enemyDensity: number;
   invincible: boolean;
 };
-
-
 
 
 

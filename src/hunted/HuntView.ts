@@ -5,6 +5,7 @@ import { BLAST_ANGLE, BLAST_RANGE, FLAME_RADIUS, PULSE_RADIUS, RECHARGE, RUN_SEC
 import { makeRunner, wardrobeSize } from './Wardrobe';
 import './hunted.css';
 import { CarryView } from './CarryView';
+import { GoreBurst } from '../effects/GoreBurst';
 
 function item(label: string, symbol: string) {
   const key = h('kbd'), stock = h('b');
@@ -20,6 +21,8 @@ export class HuntView {
   readonly carry: CarryView;
   private readonly reticle = h('div', { class: 'hunt-reticle' });
   private readonly group = new THREE.Group();
+  private readonly gore = new GoreBurst(this.group);
+  private lastTime = 0;
   private readonly runners: ReturnType<typeof makeRunner>[];
   private readonly looks: number[];
   private readonly reserves: ReturnType<typeof makeRunner>[];
@@ -45,6 +48,7 @@ export class HuntView {
 
   constructor(private readonly run: Pursuit, scene: THREE.Scene, ui: HTMLElement) {
     this.carry = new CarryView(run);
+    run.onRepel = agent => this.gore.burst(agent, 1, true);
     this.group.add(this.carry.group);
     const start = Math.floor(Math.random() * wardrobeSize);
     const cast = Array.from({ length: wardrobeSize }, (_, i) => makeRunner(i + start));
@@ -75,6 +79,8 @@ export class HuntView {
 
   update(player: PlayerState, camera: THREE.Camera, gamepad: boolean) {
     const run = this.run;
+    this.gore.update(Math.min(0.08, run.time - this.lastTime));
+    this.lastTime = run.time;
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const yaw = Math.atan2(-forward.x, -forward.z);
     let warning = false;
@@ -161,6 +167,8 @@ export class HuntView {
   }
 
   dispose() {
+    this.run.onRepel = undefined;
+    this.gore.dispose();
     this.carry.dispose();
     this.group.removeFromParent();
     this.sparks.dispose();

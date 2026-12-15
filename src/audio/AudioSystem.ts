@@ -130,6 +130,9 @@ export class AudioSystem implements AudioPort {
   private sfxEngine: SfxEngine | null = null;
   private ambienceEngine: AmbienceEngine | null = null;
   private musicEngine: MusicEngine | null = null;
+  // While a mode owns the soundtrack, route play/pause requests to that mode
+  // instead of letting a delayed unlock or resume start a second scheduler.
+  private externalMusic: boolean | null = null;
 
   private unlocked = false;
   private unlocking: Promise<void> | null = null;
@@ -540,21 +543,36 @@ export class AudioSystem implements AudioPort {
   }
 
   isMusicPlaying(): boolean {
-    return this.musicEngine !== null && this.musicEngine.isPlaying();
+    return this.externalMusic ?? (this.musicEngine !== null && this.musicEngine.isPlaying());
+  }
+
+  setExternalMusic(enabled: boolean): void {
+    if (enabled === (this.externalMusic !== null)) return;
+    if (enabled) {
+      this.externalMusic = this.isMusicPlaying();
+      this.musicEngine?.pause();
+    } else {
+      const resume = this.externalMusic;
+      this.externalMusic = null;
+      if (resume) this.playMusic();
+    }
   }
 
   /** Starts/resumes music. Call after `await unlock()` so autoplay policy is respected. */
   playMusic(): void {
+    if (this.externalMusic !== null) { this.externalMusic = true; return; }
     if (!this.ready() || !this.musicEngine) return;
     this.musicEngine.play();
   }
 
   pauseMusic(): void {
+    if (this.externalMusic !== null) { this.externalMusic = false; return; }
     if (!this.musicEngine) return;
     this.musicEngine.pause();
   }
 
   toggleMusic(): void {
+    if (this.externalMusic !== null) { this.externalMusic = !this.externalMusic; return; }
     if (!this.ready() || !this.musicEngine) return;
     this.musicEngine.toggle();
   }

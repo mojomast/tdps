@@ -817,6 +817,7 @@ export class OperationAudio {
   private menu = false;
   private missionProgress = 0;
   private transport = 0;
+  private lastMusicTime: number | null = null;
   private nextStepTime: number | null = null;
   private stepIndex = 0;
 
@@ -1922,6 +1923,7 @@ export class OperationAudio {
 
     if (!this.playing) {
       // Fade out the active deck; keep the transport paused.
+      this.lastMusicTime = null;
       rampGain(decks[this.activeDeck]?.gain, 0, now, 0.22);
       this.nextStepTime = null;
       return;
@@ -1997,12 +1999,21 @@ export class OperationAudio {
 
     const meta = TRACK_META[this.track];
     const pat = PATTERNS[this.track];
-    this.transport += step;
+    // The render delta is capped by the game. Follow the audio clock instead,
+    // so a slow frame doesn't stretch the beat or dump a backlog of notes.
+    const now = this.nowTime();
+    this.transport += Math.max(0, now - (this.lastMusicTime ?? now));
+    this.lastMusicTime = now;
+    const stepDur = 60 / this.effectiveBpm(meta.bpm) / 4;
+    const missed = Math.floor((this.transport - this.nextStepTime) / stepDur);
+    if (missed > 0) {
+      this.stepIndex += missed;
+      this.nextStepTime += missed * stepDur;
+    }
     let guard = 0;
     while (this.nextStepTime !== null && this.nextStepTime <= this.transport + LOOKAHEAD && guard < 24) {
       const delta = Math.max(0, this.nextStepTime - this.transport);
       this.scheduleStep(pat, meta, this.stepIndex, delta);
-      const stepDur = 60 / this.effectiveBpm(meta.bpm) / 4;
       this.nextStepTime += stepDur;
       this.stepIndex++;
       guard++;
@@ -2275,6 +2286,7 @@ export class OperationAudio {
 
   /** Stop music transport and silence every active voice immediately. */
   stopAll(): void {
+    this.lastMusicTime = null;
     this.playing = false;
     this.nextStepTime = null;
     this.sfxVoices.length = 0;

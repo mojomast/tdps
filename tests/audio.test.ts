@@ -875,6 +875,25 @@ describe('AudioSystem with a fake AudioContext', () => {
     audio.dispose();
   });
 
+  it('hands music to an external mode across unlock and restores only if still playing', async () => {
+    const audio = new AudioSystem(new EventBus(), new SettingsStore(null));
+    audio.setExternalMusic(true);
+    await audio.unlock();
+    const ctx = lastContext!;
+    const before = ctx.created;
+    audio.playMusic();
+    audio.setExternalMusic(true);
+    expect(audio.isMusicPlaying()).toBe(true);
+    expect(ctx.created).toBe(before);
+    audio.setExternalMusic(false);
+    expect(ctx.created).toBeGreaterThan(before);
+    audio.setExternalMusic(true);
+    audio.toggleMusic();
+    audio.setExternalMusic(false);
+    expect(audio.isMusicPlaying()).toBe(false);
+    audio.dispose();
+  });
+
   it('starts, crossfades, switches, wraps, pauses and stops music with no timers left behind', async () => {
     const events = new EventBus();
     const settings = new SettingsStore(null);

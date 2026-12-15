@@ -31,6 +31,7 @@ export class Pursuit {
   time = 0;
   lives = 3;
   repelled = 0;
+  onRepel?: (agent: Agent) => void;
   cooldown = 0;
   grace = 0;
   started = false;
@@ -149,7 +150,10 @@ export class Pursuit {
       const dx = p.x - a.x, dz = p.z - a.z;
       if (yaw !== undefined && dx * Math.sin(yaw) + dz * Math.cos(yaw) < Math.hypot(dx, dz) * Math.cos(BLAST_ANGLE)) continue;
       if (Math.hypot(dx, p.y - a.y, dz) > radius || !this.clear(a, p)) continue;
-      if (score) this.repelled++;
+      if (score) {
+        this.repelled++;
+        this.onRepel?.(a);
+      }
       a.yaw = Math.atan2(p.x - a.x, p.z - a.z);
       a.stunned = score ? 2.6 : 1.3;
       a.reach = 0;

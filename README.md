@@ -125,6 +125,8 @@ The full original experience: first/third-person skating, 24 tricks, grinds, man
 
 ### Hunted
 
+**Combat effects:** Hunted and Operation Kickflip feature exaggerated arcade gore, flying chunks and blood splatter. In Operation Kickflip, the crosshair displays damage numbers, `BLOCKED` or `KO!` on contact.
+
 Pick **Hunted** on the title screen. Terry has 60 seconds to shake his plainclothes CIA tail in Marisol Bay. Push off to start. Three grabs end the run. Keep moving, break contact during a grab, or land an ollie over an agent. More agents join every 15 seconds. The radar shows nearby pursuers and the teal pulse radius.
 
 | Keyboard | Gamepad | Arcade move |

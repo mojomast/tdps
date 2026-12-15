@@ -1095,6 +1095,7 @@ export class Game {
   /** Public hook used by OPERATION KICKFLIP to enter gameplay at a mission/gate pose. */
   beginOperationPlay(spawn: SpawnPose): void {
     if (this.flow === 'loading') return;
+    this.audio.setExternalMusic(true);
     if (this.activeChallengeId) {
       this.challenges.cancel('switch');
       this.activeChallengeId = null;
@@ -1500,7 +1501,8 @@ export class Game {
   private updateRideCamera(dt: number, player: Readonly<PlayerState>, board: Readonly<BoardState>): void {
     const opts = { steer: this.lastInput.steer, speed: player.speed, mode: player.mode };
     if (this.cameraView === 'third') {
-      this.thirdCamera.update(dt, player, board, { ...opts, shoulderView: !!this.hunt, holdLook: this.hunt?.aiming });
+      const combat = this.operation?.isOperationMode();
+      this.thirdCamera.update(dt, player, board, { ...opts, shoulderView: !!this.hunt || combat, holdLook: this.hunt?.aiming || combat });
       this.applyLookDownFraming(0);
     } else {
       const target = this.cameraRig.update(dt, player, board, opts);

@@ -32,6 +32,8 @@ test('Hunted: defend, pause, get caught, retry, and return to Free Skate', async
   await expect(hud).toContainText('PULSE READY');
   await page.mouse.click(640, 360);
   await expect(page.locator('.hunt-item').filter({ hasText: 'Double-barrel shotgun' })).toContainText('×1');
+  await page.waitForFunction(() => (window as any).__GT_DEBUG__.scene.children.some((child: any) =>
+    child.getObjectByName('combat:gore')?.count > 0));
   await page.keyboard.press('p');
   await page.mouse.down({ button: 'right' });
   await expect(page.locator('.hunt-reticle.aiming')).toBeVisible();

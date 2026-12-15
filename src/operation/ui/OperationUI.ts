@@ -143,6 +143,7 @@ export interface OperationUiAbilityState {
 }
 
 export interface OperationUiUpdateOptions {
+  hitLabel?: string;
   abilities?: OperationUiAbilityState[] | null;
   reloadProgress?: number;
   radio?: unknown;
@@ -2603,6 +2604,8 @@ export class OperationUI {
 
   private updateWeapon(weapon: WeaponHudState, opts: OperationUiUpdateOptions | null): void {
     const r = this.refs;
+    this.setAttr(r.hudCrosshair, 'data-hit', opts?.hitLabel ?? '');
+    this.setHidden(r.hudCrosshair, false);
     const el = r.hudWeapon;
     const weaponId = weapon.weaponId || weapon.weaponName || 'weapon';
     const switched = this.lastWeaponId !== null && this.lastWeaponId !== weaponId;
@@ -2611,7 +2614,6 @@ export class OperationUI {
       const artSig = `${weaponId}|${weapon.appearance?.primary ?? ''}|${weapon.appearance?.secondary ?? ''}|${weapon.appearance?.accent ?? ''}|${weapon.appearance?.emissive ?? ''}|${weapon.rarity ?? ''}`;
       this.setHtml(r.hudWeaponArt, weaponThumbnailSvg(weapon), `art|${artSig}`);
       this.setHtml(r.hudCrosshair, crosshairSvg(weapon), `xh|${weapon.family ?? ''}|${weapon.weaponId ?? ''}`);
-      this.setHidden(r.hudCrosshair, false);
       // Rarity class + chip
       const rarity = weapon.rarity ?? 'common';
       const rarityClasses = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'unconstitutionally-powerful'];
