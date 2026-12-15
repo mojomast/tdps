@@ -31,15 +31,15 @@ test('Hunted: defend, pause, get caught, retry, and return to Free Skate', async
   await page.getByTestId('btn-restart').click();
   await expect(hud).toContainText('PULSE READY');
   await page.mouse.click(640, 360);
-  await expect(page.locator('.hunt-item').filter({ hasText: 'Double-barrel shotgun' })).toContainText('×1');
+  await expect(page.locator('.hunt-item').filter({ hasText: 'Double-barrel shotgun' })).toContainText('×11');
   await page.waitForFunction(() => (window as any).__GT_DEBUG__.scene.children.some((child: any) =>
     child.getObjectByName('combat:gore')?.count > 0));
   await page.keyboard.press('p');
   await page.mouse.down({ button: 'right' });
   await expect(page.locator('.hunt-reticle.aiming')).toBeVisible();
-  await expect(page.locator('.hunt-item').filter({ hasText: 'Molotov cocktail' })).toContainText('×2');
+  await expect(page.locator('.hunt-item').filter({ hasText: 'Molotov cocktail' })).toContainText('×6');
   await page.mouse.up({ button: 'right' });
-  await expect(page.locator('.hunt-item').filter({ hasText: 'Molotov cocktail' })).toContainText('×1');
+  await expect(page.locator('.hunt-item').filter({ hasText: 'Molotov cocktail' })).toContainText('×5');
   await page.evaluate(() => window.__GRIPTAPE__!.pause());
   await page.getByTestId('btn-title').click();
   await expect(hud).toHaveCount(0);

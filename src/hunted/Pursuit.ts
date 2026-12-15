@@ -2,6 +2,8 @@ import type { PhysicsQuery, PlayerState, Vec3 } from '../contracts';
 import { throwArc, type Aim, type ThrowArc } from './ThrowArc';
 
 export const RUN_SECONDS = 60;
+const MAX_SHOTS = 12;
+const MAX_COCKTAILS = 6;
 export const PULSE_RADIUS = 8;
 export const RECHARGE = 8;
 export const FLAME_RADIUS = 3.6;
@@ -37,8 +39,8 @@ export class Pursuit {
   started = false;
   pulse: Vec3 | null = null;
   pulseAge = 0;
-  shots = 2;
-  cocktails = 2;
+  shots = MAX_SHOTS;
+  cocktails = MAX_COCKTAILS;
   aiming = false;
   preview: ThrowArc | null = null;
   flight: { arc: ThrowArc; age: number } | null = null;
@@ -63,8 +65,8 @@ export class Pursuit {
 
   rewardTrick() {
     this.recharge(2);
-    if (this.shots < 2) this.shots++;
-    else if (this.cocktails < 2) this.cocktails++;
+    if (this.shots < MAX_SHOTS) this.shots++;
+    else if (this.cocktails < MAX_COCKTAILS) this.cocktails++;
   }
 
   setAim(rider: Rider, aim: Aim, held: boolean) {

@@ -60,16 +60,20 @@ describe('Hunted', () => {
   it('the arcade blast spares pursuers behind Terry and tricks restore spent charges', () => {
     const { run, advance } = fixture();
     run.started = true;
+    expect(run.shots).toBe(12);
     advance(0.1, 'shotgun');
     expect(run.repelled).toBe(2);
     expect(run.agents[2].stunned).toBe(0);
     advance(0.3, 'shotgun');
-    expect(run.shots).toBe(1);
-    advance(0.4, 'shotgun');
+    expect(run.shots).toBe(11);
+    for (let i = 0; i < 11; i++) advance(0.4, 'shotgun');
     advance(0.1, 'shotgun');
     expect(run.blast).toBeNull();
     run.rewardTrick();
     expect(run.shots).toBe(1);
+    for (let i = 0; i < 15; i++) run.rewardTrick();
+    expect(run.shots).toBe(12);
+    expect(run.cocktails).toBe(6);
   });
 
   it('shows an aimed preview and lands exactly there after Terry skates away', () => {
@@ -79,7 +83,7 @@ describe('Hunted', () => {
     run.setAim(player, aim, true);
     const target = run.preview!.points.at(-1)!;
     expect(target.x).toBeCloseTo(-12.6);
-    expect(run.cocktails).toBe(2);
+    expect(run.cocktails).toBe(6);
     run.step(1 / 120, player, 'molotov', aim);
     position.z = 12;
     advance(0.2, 'molotov');
@@ -87,11 +91,11 @@ describe('Hunted', () => {
     expect(run.flames).toBeNull();
     advance(0.9);
     expect(run.flames?.center).toEqual(target);
-    expect(run.cocktails).toBe(1);
+    expect(run.cocktails).toBe(5);
     advance(4);
     expect(run.flames).toBeNull();
     run.rewardTrick();
-    expect(run.cocktails).toBe(2);
+    expect(run.cocktails).toBe(6);
   });
 
   it('uses camera heading rather than board heading for the arcade blast', () => {

@@ -863,7 +863,11 @@ export class OperationKickflip {
         resolved = null;
       }
       if (!resolved) continue;
-      const modified = this.applyWaveModifiers(resolved);
+      // Apply Terry's extra ammo once per fresh loadout, never on weapon swaps.
+      const modified = this.applyWaveModifiers({
+        ...resolved,
+        stats: { ...resolved.stats, magazineSize: Math.ceil(resolved.stats.magazineSize * 1.5) },
+      });
       runtimes.push(modified);
       if (id === weaponId) activeRuntime = modified;
     }
@@ -3160,7 +3164,6 @@ type OperationMasterySandbox = {
   enemyDensity: number;
   invincible: boolean;
 };
-
 
 
 
