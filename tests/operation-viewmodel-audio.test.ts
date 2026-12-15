@@ -11,6 +11,8 @@ import type { BoardState, PlayerState } from '../src/contracts';
 import type { AbilityId, OperationModeId, WeaponAppearance } from '../src/contracts/operation';
 import { WEAPON_DEFINITIONS, getWeapon } from '../src/operation/catalog/weapons';
 import { WeaponViewModel, type ViewmodelContext } from '../src/operation/viewmodel';
+import { OperationCarry } from '../src/operation/OperationCarry';
+import { PlayerRig } from '../src/player/PlayerRig';
 import {
   MAX_MUSIC_VOICES,
   MAX_SFX_VOICES,
@@ -129,6 +131,55 @@ function expectVecFinite(v: THREE.Vector3, label = 'vector'): void {
 // ===========================================================================
 // Viewmodel tests
 // ===========================================================================
+
+describe('OperationCarry', () => {
+  it('keeps two solved wrists on the same equipped mesh through motion, swaps, bails and camera cuts', () => {
+    const vm = new WeaponViewModel();
+    const rig = new PlayerRig();
+    const camera = new THREE.PerspectiveCamera();
+    const carry = new OperationCarry(rig.group, vm);
+    const mount = vm.group.getObjectByName('weaponMount')!;
+    const player = makePlayer({ position: { x: 23, y: 1, z: -36 }, speed: 9 });
+    const board = makeBoard(player);
+    rig.setFirstPerson(false);
+    vm.setVisible(false);
+    for (const id of ['liberty-belle', 'long-weekend', 'the-entire-gdp']) {
+      vm.setWeapon(id, makeAppearance(id));
+      const equipped = mount.children[0];
+      for (let i = 0; i < 60; i++) {
+        const t = i / 60;
+        camera.rotation.set(Math.sin(6 * t) * 0.8, t + 0.4, 0, 'YXZ');
+        player.landingCompression = i === 18 ? 1 : 0;
+        const pose = carry.prepare(1 / 60, camera, player, board, i < 30, i === 22 ? 1 : 0,
+          { reloading: i >= 30, reloadProgress: 2 * t - 1, charge: t })!;
+        rig.update(1 / 60, player, board, 0, pose);
+        carry.update();
+        expect(mount.children).toHaveLength(0);
+        expect(carry.group.children).toHaveLength(1);
+        expect(carry.group.children[0]).toBe(equipped);
+        for (const [index, side] of ['left', 'right'].entries()) {
+          const wrist = rig.group.getObjectByName(`hand_${side}`)!.getWorldPosition(new THREE.Vector3());
+          expect(wrist.distanceTo(pose.wrists[index])).toBeLessThan(1e-5);
+        }
+        expect(pose.wrists[0].distanceTo(pose.wrists[1])).toBeCloseTo(pose.offsets[0].distanceTo(pose.offsets[1]), 5);
+      }
+    }
+    const last = carry.group.children[0];
+    player.mode = 'bail';
+    expect(carry.prepare(1 / 60, camera, player, board, false, 0, null)).toBeUndefined();
+    expect(mount.children[0]).toBe(last);
+    rig.setFirstPerson(true);
+    rig.setExternalArms(true);
+    expect(rig.group.getObjectByName('arm_left')!.visible).toBe(false);
+    rig.setExternalArms(false);
+    expect(rig.group.getObjectByName('arm_left')!.visible).toBe(true);
+    carry.dispose();
+    expect(carry.group.parent).toBeNull();
+    vm.dispose();
+    expect(last.userData.disposed).toBe(true);
+    rig.dispose();
+  });
+});
 
 describe('WeaponViewModel', () => {
   it('constructs with gloved arms and sane defaults without scene/camera', () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PhysicsQuery, Vec3 } from '../src/contracts';
 import { Pursuit, RUN_SECONDS, type HuntMove } from '../src/hunted/Pursuit';
+import { poseRunner } from '../src/hunted/RunnerPose';
+import { makeRunner } from '../src/hunted/Wardrobe';
 
 const flat: PhysicsQuery = {
   overlapSphere: () => false,
@@ -104,6 +106,43 @@ describe('Hunted', () => {
     run.step(1 / 120, player, 'shotgun', { yaw: 2.5, pitch: 0 });
     expect(run.agents[2].stunned).toBeGreaterThan(0);
     expect(run.repelled).toBe(1);
+  });
+
+  it('varies the reaction by pitch without changing who is repelled or how far', () => {
+    const sample = (pitch: number) => {
+      const { run, advance, player } = fixture();
+      run.started = true;
+      run.step(1 / 120, player, 'shotgun', { yaw: -0.36, pitch });
+      const zone = run.agents[0].reaction?.zone;
+      advance(0.7);
+      expect(run.repelled).toBe(2);
+      const positions = run.agents.map(({ x, z, stunned }) => ({ x, z, stunned }));
+      advance(2);
+      expect(run.agents[0].reaction).toBeNull();
+      return { zone, positions };
+    };
+    const high = sample(0.3), middle = sample(-0.1), low = sample(-0.6);
+    expect([high.zone, middle.zone, low.zone]).toEqual(['high', 'center', 'low']);
+    expect(high.positions).toEqual(middle.positions);
+    expect(low.positions).toEqual(middle.positions);
+  });
+
+  it('mirrors off-center reactions and clears a reused runner’s flash and twist', () => {
+    const { run, advance, player } = fixture();
+    const runner = makeRunner(0);
+    run.started = true;
+    run.step(1 / 120, player, 'shotgun', { yaw: 0, pitch: -0.1 });
+    advance(0.1);
+    const turns = run.agents.slice(0, 2).map(a => {
+      poseRunner(runner, a, run.time, true, 8);
+      expect(runner.flash.visible).toBe(true);
+      expect(runner.flash.position.x * runner.torso.rotation.y).toBeGreaterThan(0);
+      return runner.torso.rotation.y;
+    });
+    expect(turns[0]).toBeCloseTo(-turns[1]);
+    poseRunner(runner, run.agents[2], run.time, true, 8);
+    expect(runner.flash.visible).toBe(false);
+    expect(runner.torso.rotation.y).toBe(0);
   });
 
   it('breaking contact cancels the grab and the run ends when the clock runs out', () => {

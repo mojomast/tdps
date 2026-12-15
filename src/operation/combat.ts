@@ -68,6 +68,7 @@ import type {
   WeaponStats,
 } from '../contracts';
 import { clamp, seededRandom } from '../core/math';
+import { firstZoneHit, raySphere, type HitZone, type HitZoneSphere } from './HitZones';
 
 // ---------------------------------------------------------------------------
 // Public types (EnemyPort / callbacks / VFX)
@@ -77,6 +78,8 @@ export interface EnemyTarget {
   id: string;
   position: Vec3;
   radius: number;
+  /** World-space spheres replacing position/radius for direct hits when nonempty. */
+  hitZones?: HitZoneSphere[];
   alive: boolean;
   isBoss?: boolean;
   velocity?: Vec3;
@@ -86,6 +89,7 @@ export interface EnemyDamageOptions {
   element?: ElementId;
   source?: string;
   point?: Vec3;
+  hitZone?: HitZone;
   crit?: boolean;
   splash?: boolean;
   /** Set by armor-piercing specials (fine-print). */
@@ -3161,6 +3165,7 @@ export class CombatSystem {
       const dealt = this.dealDamage(env, inst, hit.enemy.id, dmg, {
         element: stats.element,
         point: hit.point,
+        hitZone: hit.hitZone,
         crit,
         splash: false,
         styleMul: tickInterval,
@@ -3249,6 +3254,7 @@ export class CombatSystem {
     opts: {
       element: ElementId;
       point: Vec3;
+      hitZone?: HitZone;
       crit: boolean;
       splash: boolean;
       styleMul?: number;
@@ -3315,6 +3321,7 @@ export class CombatSystem {
         element: opts.element,
         source: inst.weaponId,
         point: { ...opts.point },
+        ...(opts.hitZone && !opts.splash ? { hitZone: opts.hitZone } : {}),
         crit: opts.crit,
         splash: opts.splash,
         ignoreArmor: rule.armorPierce || undefined,
@@ -3337,7 +3344,8 @@ export class CombatSystem {
       this.totalKills += 1;
       ws.kills += 1;
     }
-    const hitPos = res.position ? vCopy(res.position) : vCopy(opts.point);
+    // A port may return the enemy centre; keep the actual zone contact for VFX.
+    const hitPos = vCopy(opts.hitZone ? opts.point : res.position ?? opts.point);
 
     this.emitHitmarker(opts.crit, killed);
 
@@ -3427,7 +3435,7 @@ export class CombatSystem {
       this.handleKillSpecials(env, inst, targetId, hitPos, dmg, opts.splash);
     }
 
-    return { damage: dealt, killed, position: res.position ? vCopy(res.position) : undefined };
+    return { damage: dealt, killed, position: hitPos };
   }
 
   /** Kill-triggered catalog specials (grand-finale, circuit-breaker, scorch, talon-mark, full-pardon...). */
@@ -3551,15 +3559,11 @@ export class CombatSystem {
     const maxTargets = 1 + (flags.fullCharge && rule.fullChargePierceAll ? 16 : stats.pierce);
 
     // All enemies intersected by the ray up to the wall/range limit.
-    const candidates: { enemy: EnemyTarget; t: number; point: Vec3 }[] = [];
+    const candidates: EnemyRayHit[] = [];
     if (enemies.length > 0 && range > 0) {
       for (const enemy of enemies) {
-        const radius = Math.max(0.05, finiteOr(enemy.radius, 0.5));
-        const t = raySphere(env.origin, dir, enemy.position, radius);
-        if (t === null) continue;
-        if (t > range + 1e-6) continue;
-        if (t > wallLimit + 1e-6) continue;
-        candidates.push({ enemy, t, point: vAdd(env.origin, vScale(dir, t)) });
+        const hit = enemyRayHit(env.origin, dir, Math.min(range, wallLimit), enemy);
+        if (hit) candidates.push(hit);
       }
       candidates.sort((a, b) => a.t - b.t || (a.enemy.id < b.enemy.id ? -1 : a.enemy.id > b.enemy.id ? 1 : 0));
     }
@@ -3626,6 +3630,7 @@ export class CombatSystem {
       const res = this.dealDamage(env, inst, target.enemy.id, targetDamage, {
         element: stats.element,
         point,
+        hitZone: target.hitZone,
         crit: isFirst ? crit : false,
         splash: false,
       });
@@ -4011,25 +4016,27 @@ export class CombatSystem {
     maxDist: number,
     enemies: readonly EnemyTarget[],
     coneRad: number,
-  ): { enemy: EnemyTarget; t: number; point: Vec3 } | null {
+  ): EnemyRayHit | null {
     const tanCone = Math.tan(clamp(coneRad, 0.001, 0.5));
-    let best: { enemy: EnemyTarget; t: number; point: Vec3 } | null = null;
+    let best: EnemyRayHit | null = null;
     for (const enemy of enemies) {
       if (enemy.alive === false) continue;
-      const to = vSub(enemy.position, origin);
-      const along = vDot(to, dir);
-      if (along < 0.5 || along > maxDist + 1e-6) continue;
-      const lateral = vSub(to, vScale(dir, along));
-      const radius = Math.max(0.05, finiteOr(enemy.radius, 0.5));
-      if (vLen(lateral) > radius + along * tanCone) continue;
-      const t = Math.max(0, along - radius);
-      const point = vAdd(origin, vScale(dir, t));
-      if (
-        !best ||
-        t < best.t - 1e-9 ||
-        (Math.abs(t - best.t) <= 1e-9 && enemy.id < best.enemy.id)
-      ) {
-        best = { enemy, t, point };
+      const spheres = enemy.hitZones?.length ? enemy.hitZones : [
+        { center: enemy.position, radius: Math.max(0.05, finiteOr(enemy.radius, 0.5)), zone: undefined },
+      ];
+      for (const { center, radius, zone } of spheres) {
+        if (!(radius > 0) || !Number.isFinite(radius)) continue;
+        const to = vSub(center, origin);
+        const along = vDot(to, dir);
+        if (along < 0.5 || along > maxDist + 1e-6) continue;
+        const lateral = vSub(to, vScale(dir, along));
+        if (vLen(lateral) > radius + along * tanCone) continue;
+        const t = Math.max(0, (zone ? vLen(to) : along) - radius);
+        if (t > maxDist + 1e-6) continue;
+        if (!best || t < best.t - 1e-9 || (Math.abs(t - best.t) <= 1e-9 && enemy.id < best.enemy.id)) {
+          const point = vAdd(origin, vScale(zone ? vNorm(to) : dir, t));
+          best = { enemy, t, point, hitZone: zone };
+        }
       }
     }
     return best;
@@ -4282,10 +4289,25 @@ export class CombatSystem {
         initialDamage *
         Math.max(0, inst.rule.ricochetBonusMul || 1) *
         Math.pow(COMBAT_LIMITS.ricochetFalloff, b + 1);
-      const point = vCopy(target.position);
+      // An automatic bounce snaps to the closest surface, even if the target's
+      // nominal centre lies in a gap between zones.
+      let point = vCopy(target.position);
+      let hitZone: HitZone | undefined;
+      let closest = Infinity;
+      for (const { center, radius, zone } of target.hitZones ?? []) {
+        if (!(radius > 0) || !Number.isFinite(radius)) continue;
+        const to = vSub(center, from);
+        const distance = Math.max(0, vLen(to) - radius);
+        if (distance < closest) {
+          closest = distance;
+          point = vAdd(from, vScale(vNorm(to), distance));
+          hitZone = zone;
+        }
+      }
       const res = this.dealDamage(env, inst, target.id, dmg, {
         element: inst.stats.element,
         point,
+        hitZone,
         crit: false,
         splash: false,
         styleMul: 0.75,
@@ -4727,6 +4749,7 @@ export class CombatSystem {
         const res = this.dealDamage(usingEnv, p.inst, target.id, p.damage, {
           element: p.element,
           point: hit.point,
+          hitZone: hit.hitZone,
           crit: p.crit,
           splash: false,
         });
@@ -4967,27 +4990,23 @@ export class CombatSystem {
 // Ray / sphere helpers
 // ---------------------------------------------------------------------------
 
-/** Ray-sphere intersection distance (entry point; 0 when the origin is inside). */
-function raySphere(
-  origin: Readonly<Vec3>,
-  dir: Readonly<Vec3>,
-  center: Readonly<Vec3>,
-  radius: number,
-): number | null {
-  const ox = origin.x - center.x;
-  const oy = origin.y - center.y;
-  const oz = origin.z - center.z;
-  const c = ox * ox + oy * oy + oz * oz - radius * radius;
-  const b = ox * dir.x + oy * dir.y + oz * dir.z;
-  if (c > 0 && b > 0) return null; // origin outside and pointing away
-  const disc = b * b - c;
-  if (disc < 0) return null;
-  const sq = Math.sqrt(disc);
-  const t0 = -b - sq;
-  const t1 = -b + sq;
-  if (t0 >= 0) return t0;
-  if (t1 >= 0) return 0; // origin inside sphere
-  return null;
+interface EnemyRayHit {
+  enemy: EnemyTarget;
+  t: number;
+  point: Vec3;
+  hitZone?: HitZone;
+}
+
+function enemyRayHit(origin: Vec3, dir: Vec3, maxDist: number, enemy: EnemyTarget): EnemyRayHit | null {
+  if (enemy.hitZones?.length) {
+    const hit = firstZoneHit(origin, dir, enemy.hitZones, maxDist + 1e-6);
+    if (!hit) return null;
+    return { enemy, t: hit.distance, point: vAdd(origin, vScale(dir, hit.distance)), hitZone: hit.zone };
+  }
+  const radius = Math.max(0.05, finiteOr(enemy.radius, 0.5));
+  const t = raySphere(origin, dir, enemy.position, radius);
+  if (t === null || t > maxDist + 1e-6) return null;
+  return { enemy, t, point: vAdd(origin, vScale(dir, t)) };
 }
 
 function nearestEnemyRay(
@@ -4996,20 +5015,19 @@ function nearestEnemyRay(
   maxDist: number,
   enemies: readonly EnemyTarget[],
   exclude: ReadonlySet<string> | null,
-): { enemy: EnemyTarget; t: number; point: Vec3 } | null {
-  let best: { enemy: EnemyTarget; t: number; point: Vec3 } | null = null;
+): EnemyRayHit | null {
+  let best: EnemyRayHit | null = null;
   for (const enemy of enemies) {
     if (exclude && exclude.has(enemy.id)) continue;
     if (enemy.alive === false) continue;
-    const radius = Math.max(0.05, finiteOr(enemy.radius, 0.5));
-    const t = raySphere(origin, dir, enemy.position, radius);
-    if (t === null || t > maxDist + 1e-6) continue;
+    const hit = enemyRayHit(origin, dir, maxDist, enemy);
+    if (!hit) continue;
     if (
       !best ||
-      t < best.t - 1e-9 ||
-      (Math.abs(t - best.t) <= 1e-9 && enemy.id < best.enemy.id)
+      hit.t < best.t - 1e-9 ||
+      (Math.abs(hit.t - best.t) <= 1e-9 && enemy.id < best.enemy.id)
     ) {
-      best = { enemy, t, point: vAdd(origin, vScale(dir, t)) };
+      best = hit;
     }
   }
   return best;

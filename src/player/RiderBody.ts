@@ -100,6 +100,10 @@ export interface CarryPose {
   orientation: THREE.Quaternion;
   offsets: [THREE.Vector3, THREE.Vector3];
   wrists: [THREE.Vector3, THREE.Vector3];
+  /** Optional rigid two-hand prop, rotated relative to the carry frame. */
+  propRotation?: THREE.Quaternion;
+  headPitch?: number;
+  shoulderKick?: number;
 }
 
 export class RiderBody {
@@ -120,6 +124,7 @@ export class RiderBody {
 
   private firstPerson = true;
   private lookDownArmsHidden = false;
+  private externalArms = false;
 
   // --- Physics-based secondary motion (landing bounce + arm/upper-body inertia) ---
   private readonly _torsoSpring = new Spring1D(150, 19, 0, -0.025, 0.06);
@@ -274,8 +279,14 @@ export class RiderBody {
     this.applyArmVisibility();
   }
 
+  setExternalArms(active: boolean): void {
+    if (active === this.externalArms) return;
+    this.externalArms = active;
+    this.applyArmVisibility();
+  }
+
   private applyArmVisibility(): void {
-    const visible = !(this.firstPerson && this.lookDownArmsHidden);
+    const visible = !(this.firstPerson && (this.lookDownArmsHidden || this.externalArms));
     for (const arm of this.armRoots) arm.visible = visible;
   }
 
@@ -305,6 +316,7 @@ export class RiderBody {
   }
 
   reset(): void {
+    this.setExternalArms(false);
     this._secondaryInit = false;
     this._prevVelX = 0;
     this._prevVelY = 0;
@@ -506,7 +518,7 @@ export class RiderBody {
     const torsoYaw = carry ? this._euler.setFromQuaternion(this.carryRotation, 'YXZ').y - 0.28 :
       -sSmooth * BLADE + s * 0.2 * pushW + s * 0.24 * grind + s * 0.1 * air + s * 0.2 * grab + bail * bailSide * 0.3;
     const torsoPitch =
-      0.15 -
+      0.15 - (carry?.shoulderKick ?? 0) -
       0.17 * fpPose +
       crouch * 0.27 +
       pose.charge * 0.05 +
@@ -534,7 +546,7 @@ export class RiderBody {
 
     // --- Head (hidden in first person) ----------------------------------------------------
     this.headGroup.rotation.y = carry ? 0.28 : -torsoYaw + pose.headYaw * 0.4 - carve * 0.14;
-    this.headGroup.rotation.x = clamp(torsoPitch * 0.8 + 0.04 - air * 0.08, -0.3, 0.65);
+    this.headGroup.rotation.x = clamp(torsoPitch * 0.8 + 0.04 - air * 0.08 + (carry?.headPitch ?? 0), -0.3, 0.65);
     this.headGroup.rotation.z = -torsoRoll * 0.45;
     this.dbgHead.set(0, HEAD_CENTER_LOCAL_Y, 0).applyQuaternion(this._torsoQuat).add(this._torsoPos);
 
@@ -587,6 +599,16 @@ export class RiderBody {
         }
       } else {
         this.carryOrigin.addVectors(this._shoulders[0], this._shoulders[1]).multiplyScalar(0.5);
+        // Shift the prop as a unit before IK, rather than letting the solver
+        // shorten one arm independently and peel its hand off the prop.
+        if (carry.propRotation) {
+          for (let i = 0; i < 2; i++) {
+            this._v1.copy(carry.offsets[i]).applyQuaternion(this.carryRotation).add(this.carryOrigin).sub(this._shoulders[i]);
+            const distance = this._v1.length();
+            const reach = (UPPER_ARM[i] + FOREARM[i]) * 0.96;
+            if (distance > reach) this.carryOrigin.addScaledVector(this._v1, reach / distance - 1);
+          }
+        }
       }
     }
 
@@ -901,7 +923,9 @@ export class RiderBody {
       if (carry) {
         carry.wrists[i].copy(ik.end).applyQuaternion(this._rootQuat).add(this._rootPos);
         this._qE.setFromAxisAngle(this._v9.set(1, 0, 0), Math.PI / 2);
-        this.handGroups[i].quaternion.copy(this._qB).invert().multiply(this.carryRotation).multiply(this._qE);
+        const hand = this.handGroups[i].quaternion.copy(this._qB).invert().multiply(this.carryRotation);
+        if (carry.propRotation) hand.multiply(carry.propRotation);
+        hand.multiply(this._qE);
       } else if (grab > 0.001 && side === Math.sign(pose.grabHand)) {
         this._euler.set(-0.35 * grab, 0, 0, 'YXZ');
         this._qE.setFromEuler(this._euler);

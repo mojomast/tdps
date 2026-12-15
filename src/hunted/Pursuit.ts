@@ -10,6 +10,7 @@ export const FLAME_RADIUS = 3.6;
 export const BLAST_RANGE = 13;
 export const BLAST_ANGLE = Math.PI * 0.31;
 export type HuntMove = 'pulse' | 'shotgun' | 'molotov';
+export type Reaction = { zone: 'high' | 'center' | 'side' | 'low'; side: number; start: number };
 const DOWN = { x: 0, y: -1, z: 0 };
 const OPENING = [-0.36, 0.35, 2.5, -1.2, 0.18, -0.6];
 type Rider = Pick<PlayerState, 'position' | 'velocity' | 'yaw' | 'mode'>;
@@ -20,6 +21,7 @@ export type Agent = Vec3 & {
   stride: number;
   reach: number;
   stunned: number;
+  reaction: Reaction | null;
   blocked: number;
   retry: number;
   appearance: number;
@@ -28,12 +30,12 @@ export type Agent = Vec3 & {
 /** One run. Agent navigation is sampled at 30 Hz; input and contact use the skate clock. */
 export class Pursuit {
   readonly agents: Agent[] = OPENING.map((_, index) => ({
-    index, active: false, yaw: 0, stride: 0, reach: 0, stunned: 0, blocked: 0, retry: 0, appearance: index, x: 0, y: 0, z: 0,
+    index, active: false, yaw: 0, stride: 0, reach: 0, stunned: 0, reaction: null, blocked: 0, retry: 0, appearance: index, x: 0, y: 0, z: 0,
   }));
   time = 0;
   lives = 3;
   repelled = 0;
-  onRepel?: (agent: Agent) => void;
+  onRepel?: (agent: Agent, reaction: Reaction) => void;
   cooldown = 0;
   grace = 0;
   started = false;
@@ -96,11 +98,11 @@ export class Pursuit {
       this.cooldown = RECHARGE;
       this.pulse = { ...rider.position };
       this.pulseAge = 0;
-      this.scatter(rider.position, PULSE_RADIUS, true);
+      this.scatter(rider.position, PULSE_RADIUS, 'pulse');
     } else if (move === 'shotgun' && this.shots && !this.blast && !this.aiming && !this.flight) {
       this.shots--;
       this.blast = { origin: { ...rider.position }, yaw: aim.yaw, age: 0 };
-      this.scatter(rider.position, BLAST_RANGE, true, aim.yaw);
+      this.scatter(rider.position, BLAST_RANGE, aim);
     } else if (move === 'molotov' && this.cocktails && !this.flames && !this.flight) {
       const arc = this.preview ?? throwArc(this.world, rider.position, aim);
       this.aiming = false;
@@ -115,7 +117,7 @@ export class Pursuit {
     const moveDt = this.accumulator >= 1 / 30 ? this.accumulator : 0;
     if (moveDt) this.accumulator = 0;
     if (this.flames && (moveDt || this.flames.age === 0)) {
-      this.scatter(this.flames.center, FLAME_RADIUS, true);
+      this.scatter(this.flames.center, FLAME_RADIUS, 'flames');
     }
     for (const a of this.agents) {
       if (!a.active) {
@@ -125,6 +127,7 @@ export class Pursuit {
       }
       if (moveDt) this.chase(a, rider, moveDt);
       a.stunned = Math.max(0, a.stunned - dt);
+      if (!a.stunned) a.reaction = null;
       const p = rider.position;
       const near = Math.hypot(a.x - p.x, a.z - p.z) < 2.15 && Math.abs(a.y - p.y) < 0.85;
       if (!near || !a.active || a.stunned || this.grace || !this.clear(a, p)) {
@@ -136,7 +139,7 @@ export class Pursuit {
       if (a.reach >= 1) {
         this.lives--;
         this.grace = 2.4;
-        this.scatter(p, 4, false);
+        this.scatter(p, 4, 'grab');
       }
     }
   }
@@ -146,19 +149,28 @@ export class Pursuit {
     return d < 0.1 || !this.world.raycast({ x: a.x, y: a.y + 0.95, z: a.z }, { x: x / d, y: 0, z: z / d }, d);
   }
 
-  private scatter(p: Vec3, radius: number, score: boolean, yaw?: number) {
+  private scatter(p: Vec3, radius: number, source: 'pulse' | 'flames' | 'grab' | Aim) {
+    const aim = typeof source === 'object' ? source : null;
     for (const a of this.agents) {
       if (!a.active || a.stunned) continue;
       const dx = p.x - a.x, dz = p.z - a.z;
-      if (yaw !== undefined && dx * Math.sin(yaw) + dz * Math.cos(yaw) < Math.hypot(dx, dz) * Math.cos(BLAST_ANGLE)) continue;
+      const distance = Math.hypot(dx, dz);
+      if (aim && dx * Math.sin(aim.yaw) + dz * Math.cos(aim.yaw) < distance * Math.cos(BLAST_ANGLE)) continue;
       if (Math.hypot(dx, p.y - a.y, dz) > radius || !this.clear(a, p)) continue;
-      if (score) {
-        this.repelled++;
-        this.onRepel?.(a);
-      }
-      a.yaw = Math.atan2(p.x - a.x, p.z - a.z);
-      a.stunned = score ? 2.6 : 1.3;
+      a.yaw = Math.atan2(dx, dz);
+      a.stunned = source === 'grab' ? 1.3 : 2.6;
       a.reach = 0;
+      if (source !== 'grab') {
+        // Cosmetic only: the same cone and repulsion apply at every camera pitch.
+        const lateral = aim ? Math.sin(a.yaw - aim.yaw) : 0;
+        const tilt = aim ? aim.pitch + Math.atan2(p.y - a.y, Math.max(1, distance)) : 0;
+        const side = Math.abs(lateral) > 0.03 ? Math.sign(lateral) : (a.index % 2 ? 1 : -1);
+        const zone = source === 'flames' || tilt < -0.32 ? 'low' : tilt > 0.02 ? 'high'
+          : Math.abs(lateral) > 0.22 ? 'side' : 'center';
+        a.reaction = { zone, side, start: this.time };
+        this.repelled++;
+        this.onRepel?.(a, a.reaction);
+      }
     }
   }
 
@@ -173,7 +185,7 @@ export class Pursuit {
       if (!ground || ground.normal.y < 0.78 || this.world.overlapSphere({ x, y: ground.point.y + 1, z }, 0.44)) continue;
       if (this.agents.some(b => b.active && b !== a && Math.hypot(x - b.x, z - b.z) < 2)) continue;
       if (a.active) a.appearance = this.nextLook++;
-      Object.assign(a, { x, y: ground.point.y, z, yaw: Math.atan2(p.x - x, p.z - z), active: true, blocked: 0, stunned: 0, reach: 0 });
+      Object.assign(a, { x, y: ground.point.y, z, yaw: Math.atan2(p.x - x, p.z - z), active: true, blocked: 0, stunned: 0, reaction: null, reach: 0 });
       return;
     }
     a.active = false;

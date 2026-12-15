@@ -20,10 +20,13 @@ const outfits = [
 /** Bake clothing details into the moving joint they belong to: one draw per joint. */
 export function makeRunner(look: number) {
   const { style, top, sleeves, pants, shoes, skin, hair, width, height } = outfits[look % outfits.length];
-  const root = new THREE.Group(), torso = new THREE.Group();
+  const root = new THREE.Group(), hips = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
   root.name = `plainclothes:${style}`;
   root.scale.set(width, height, width);
-  root.add(torso);
+  root.add(hips);
+  hips.add(torso);
+  torso.add(head);
+  head.position.y = 0.65;
   const parts = new Map<THREE.Group, THREE.BufferGeometry[]>();
   function shape(joint: THREE.Group, color: number, x: number, y: number, z: number, w: number, h: number, d: number, oval = false, tilt = 0) {
     const g = oval ? new THREE.SphereGeometry(0.5, 12, 8) : new THREE.BoxGeometry();
@@ -37,8 +40,11 @@ export function makeRunner(look: number) {
     parts.get(joint)!.push(g);
     return g;
   }
-  const wear = (color: number, x: number, y: number, z: number, w: number, h: number, d: number, oval = false, tilt = 0) =>
-    shape(torso, color, x, y, z, w, h, d, oval, tilt);
+  // Outfit coordinates are hip-relative. Move hats, hair and glasses with the face.
+  const wear = (color: number, x: number, y: number, z: number, w: number, h: number, d: number, oval = false, tilt = 0) => {
+    const joint = y > head.position.y ? head : torso;
+    return shape(joint, color, x, y - joint.position.y, z, w, h, d, oval, tilt);
+  };
   const cap = (color: number) => {
     wear(color, 0, 0.96, 0, 0.37, 0.25, 0.4, true);
     wear(color, 0, 0.91, 0.18, 0.34, 0.04, 0.32, true);
@@ -130,7 +136,8 @@ export function makeRunner(look: number) {
   }
   const limbs = [-1, 1].map(sign => {
     const arm = new THREE.Group(), leg = new THREE.Group(), shin = new THREE.Group();
-    torso.add(arm, leg);
+    torso.add(arm);
+    hips.add(leg);
     leg.add(shin);
     arm.position.set(0.285 * sign, 0.5, 0);
     leg.position.x = 0.118 * sign;
@@ -154,8 +161,16 @@ export function makeRunner(look: number) {
   }
   const marker = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.19, 4), new THREE.MeshBasicMaterial({ color: 0xff4628 }));
   marker.rotation.z = Math.PI;
-  root.add(marker);
-  return { root, torso, marker, limbs };
+  const star = new THREE.Shape();
+  star.moveTo(1, 0);
+  for (let i = 1; i < 20; i++) {
+    const r = i % 2 ? 0.35 : i % 4 ? 0.68 : 1;
+    star.lineTo(Math.cos(i * Math.PI / 10) * r, Math.sin(i * Math.PI / 10) * r);
+  }
+  const flash = new THREE.Mesh(new THREE.ShapeGeometry(star), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthWrite: false, transparent: true }));
+  flash.visible = false;
+  root.add(marker, flash);
+  return { root, hips, torso, head, marker, limbs, flash };
 }
 
 export const wardrobeSize = outfits.length;

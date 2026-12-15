@@ -154,6 +154,10 @@ A satirical action expansion: the fictional **Null Front** has outlawed skateboa
 | **TRICK OR DIE** | Combat power tied to constant movement and creative skating; standing still drains your Style Energy. |
 | **SANDBOX** | Adjustable difficulty, infinite resources, physics modifiers and all gear unlocked. |
 
+**Run pickups:** Skate through a floating weapon card to equip it for the current run. The cards draw from all 36 weapons, including gear you haven't unlocked yet. Arena cards refill after 15 seconds once you move away. Freedom Run gets fresh cards along the skyway each lap. Use the mouse wheel to cycle through your gear and pickups. Collecting a card doesn't change your saved garage selection.
+
+**Hit feedback:** Direct hits on human opponents show a location and damage at the crosshair. Head, torso, arm and leg contacts have different reactions; leg hits briefly interrupt pursuit. Hunted uses directional recoil and recovery poses with its existing repel score.
+
 **Operation controls:** skating stays the same; the mouse becomes fire/aim and flip tricks move to **J / K / L** (Kickflip / Heelflip / Pop shove-it).
 
 | Input | Action |

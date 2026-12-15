@@ -54,6 +54,8 @@ export class CarryView {
   };
   private readonly matrix = new THREE.Matrix4();
   private readonly temp = new THREE.Vector3();
+  private readonly release = new THREE.Quaternion();
+  private lastFlight: Pursuit['flight'] = null;
   private holding = false;
   private throwing = false;
 
@@ -72,16 +74,18 @@ export class CarryView {
     this.pose.eye.copy(camera.position);
     this.pose.orientation.copy(camera.quaternion);
     this.throwing = run.aiming || !!run.flight;
+    const bounce = run.blast ? Math.exp(-15 * run.blast.age) : 0;
+    const sway = Math.sin(run.time * 5) * 0.008;
+    right.set((first ? 0.158 : 0.09) + 0.009 * Math.sin(run.time * 2.5),
+      (first ? -0.255 : -0.18) + sway + 0.035 * bounce, (first ? -0.277 : -0.145) + 0.055 * bounce);
+    left.copy(right).add(this.temp.set(-0.09, 0.005 + bounce * 0.045, -0.255));
     if (this.throwing) {
-      const swing = run.flight ? Math.min(1, run.flight.age * 6) : 0;
-      left.set(-0.31, first ? -0.43 : -0.17, -0.34);
-      right.set(0.31 - swing * 0.18, (first ? -0.2 : 0.23) + 0.09 * Math.sin(swing * Math.PI) - 0.13 * swing,
-        first ? -0.38 - swing * 0.18 : 0.11 - swing * 0.55);
-    } else {
-      const bounce = run.blast ? Math.exp(-15 * run.blast.age) : 0;
-      const sway = Math.sin(run.time * 5) * 0.008;
-      right.set(first ? 0.158 : 0.09, (first ? -0.255 : -0.18) + sway + 0.035 * bounce, (first ? -0.277 : -0.145) + 0.055 * bounce);
-      left.copy(right).add(this.temp.set(-0.09, 0.005 + bounce * 0.045, -0.255));
+      const age = run.flight?.age ?? 0;
+      const swing = THREE.MathUtils.smoothstep(age, 0, 0.16);
+      const follow = run.flight ? 1 - THREE.MathUtils.smoothstep(age / run.flight.arc.duration, 0.44, 1) : 1;
+      left.lerp(this.temp.set(-0.31 - 0.09 * swing, first ? -0.43 : -0.17, -0.34 + 0.16 * swing), follow);
+      right.lerp(this.temp.set(0.31 - swing * 0.18, (first ? -0.2 : 0.23) + sway + 0.12 * Math.sin(swing * Math.PI) - 0.13 * swing,
+        first ? -0.38 - swing * 0.18 : 0.11 - swing * 0.55), follow);
     }
     return this.pose;
   }
@@ -99,18 +103,24 @@ export class CarryView {
     }
     model.visible = !!flight || (aiming && this.holding);
     flame.scale.y = 1.7 + 0.48 * Math.sin(time * 33);
-    if (flight) {
-      const pts = flight.arc.points;
-      const t = flight.age / flight.arc.duration;
-      const f = t * (pts.length - 1), i = Math.floor(f);
-      model.position.copy(pts[i]).lerp(this.temp.copy(pts[i + 1]), f - i);
-      if (this.holding && flight.age < 0.14) model.position.lerp(wrists[1], 1 - flight.age / 0.14);
-      model.rotation.set(-t * Math.PI * 3, t * 2, 0.3);
-    } else if (aiming) {
+    if (aiming || flight) {
       model.position.set(-0.014, 0.024, -0.086).applyQuaternion(orientation).add(wrists[1]);
       model.quaternion.copy(orientation);
       model.rotateZ(-0.18);
     }
+    if (flight) {
+      // Keep the release orientation even if Terry turns to look away mid-toss.
+      if (flight !== this.lastFlight) this.release.copy(model.quaternion);
+      const pts = flight.arc.points;
+      const t = flight.age / flight.arc.duration;
+      const f = t * (pts.length - 1), i = Math.floor(f);
+      this.temp.copy(pts[i]).lerp(pts[i + 1], f - i);
+      model.position.lerp(this.temp, this.holding ? THREE.MathUtils.smoothstep(flight.age, 0, 0.14) : 1);
+      model.quaternion.copy(this.release);
+      model.rotateX(-t * Math.PI * 3);
+      model.rotateZ(t * 2);
+    }
+    this.lastFlight = flight;
     this.dots.visible = this.target.visible = !!preview;
     if (preview) {
       const pts = preview.points;

@@ -42,6 +42,7 @@ import { DynamicProps } from './physics/DynamicProps';
 import { Pursuit } from './hunted/Pursuit';
 import { HuntView } from './hunted/HuntView';
 import { OperationKickflip, type OperationContext } from './operation/OperationKickflip';
+import { OperationCarry } from './operation/OperationCarry';
 import { InputManager } from './input/InputManager';
 import { FirstPersonCamera } from './camera/FirstPersonCamera';
 import { ThirdPersonCamera } from './camera/ThirdPersonCamera';
@@ -89,6 +90,7 @@ export class Game {
   private physicsDebug!: PhysicsDebugView;
   private dynamicProps!: DynamicProps;
   private operation!: OperationKickflip;
+  private operationCarry!: OperationCarry;
   private hunt: Pursuit | null = null;
   private huntView: HuntView | null = null;
   private previousCamera: 'first' | 'third' | null = null;
@@ -297,6 +299,7 @@ export class Game {
 
     // OPERATION KICKFLIP expansion runtime (Free Skate stays on original paths).
     this.operation = new OperationKickflip(this.makeOperationContext());
+    this.operationCarry = new OperationCarry(this.rig.group, this.operation.viewmodel);
 
     // Initial pose (so HUD/debug work before the player starts).
     this.controller.reset(this.world.mainSpawn, { emit: false });
@@ -704,11 +707,19 @@ export class Game {
             // look deltas are applied during stepSimulation via cameraRig.addLook
           }
           if (!blocked) this.updateRideCamera(rawDt, interp.player, interp.board);
-          const carry = this.huntView?.carry.prepare(this.cameraRig.camera, this.cameraView === 'first', interp.player);
-          this.rig.update(rawDt, interp.player, interp.board, alpha, carry);
+          const first = this.cameraView === 'first';
+          const op = this.operation;
+          const carry = !this.huntView && !first && !blocked && op.isOperationMode()
+            ? this.operationCarry.prepare(rawDt * op.getTimeScale(), this.cameraRig.camera, interp.player, interp.board,
+              op.isAiming(), op.getShotPulse(), op.combat.getHudState())
+            : this.operationCarry.hide();
+          this.rig.update(rawDt, interp.player, interp.board, alpha,
+            carry ?? this.huntView?.carry.prepare(this.cameraRig.camera, first, interp.player));
+          this.operationCarry.update();
           this.dynamicProps.updateVisuals();
           this.huntView?.update(interp.player, this.cameraRig.camera, !!this.lastInput.gamepadActive);
           this.operation?.frameUpdate(rawDt, interp.player, interp.board, this.cameraRig.camera);
+          this.rig.setExternalArms(first && op.viewmodel.group.visible);
           this.effects.update(rawDt, interp.player, interp.board, this.cameraRig.camera);
           this.updateAudio(rawDt, interp.player);
           this.lighting.update(rawDt, this.cameraRig.camera, interp.player.position, this.simTime);
@@ -970,6 +981,7 @@ export class Game {
   // =========================================================================
 
   private enterTitle(initial = false): void {
+    this.operationCarry.hide();
     this.endHunt();
     if (!initial) this.operation?.deactivate();
     if (this.flow === 'replay') {
@@ -1004,6 +1016,7 @@ export class Game {
   }
 
   private beginPlay(spawn: SpawnPose, mode: GameMode, challengeId: string | null): void {
+    this.operationCarry.hide();
     const wasPaused = this.flow === 'paused';
     if (mode !== 'hunted') this.endHunt();
     this.mode = mode;
@@ -1344,6 +1357,8 @@ export class Game {
       return false;
     }
     this.flow = 'replay';
+    this.operationCarry.hide();
+    this.operation.viewmodel.setVisible(false);
     this.replayKeys.clear();
     this.replayDrag.active = false;
     this.replayDrag.dx = 0;
@@ -1635,7 +1650,7 @@ export class Game {
         hint = this.hunt.aiming ? (this.hunt.preview ? 'Release to throw' : 'No landing in range')
           : this.lastInput.gamepadActive ? 'Right stick aim · L3 blast · Hold Back to aim throw · R3 pulse'
           : 'Mouse aim · Left click blast · Hold right click to aim throw · R pulse · J/K/L tricks · P camera';
-      } else if (this.simTime - this.playStartedAt < 22) {
+      } else if (!this.operation?.isOperationMode() && this.simTime - this.playStartedAt < 22) {
         hint = 'W push · A/D carve · hold + release SPACE to ollie · LMB flip · hold C manual · pop then F grind · P camera';
       }
     }
@@ -2055,6 +2070,7 @@ export class Game {
     this.progression?.dispose();
     this.scoring?.dispose();
     this.replay?.dispose();
+    this.operationCarry?.dispose();
     this.operation?.dispose();
     this.rig?.dispose();
     this.dynamicProps?.dispose();

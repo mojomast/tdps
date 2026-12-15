@@ -121,6 +121,11 @@ export class PlayerRig {
     return this.firstPerson;
   }
 
+  /** A camera-local hand rig replaces just Terry's arms, leaving the deck and feet visible. */
+  setExternalArms(active: boolean): void {
+    this.rider.setExternalArms(active);
+  }
+
   /**
    * Optional framing hint from the camera rig: 0 = looking ahead, 1 = staring
    * straight down at the board. When steeply down in first person the arm

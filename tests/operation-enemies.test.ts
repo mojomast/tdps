@@ -25,6 +25,7 @@ import {
   ENEMY_BY_ID,
   EnemySystem,
   getEnemyArchetype,
+  isHumanoidEnemy,
   type EnemySystemEvent,
   type EnemySystemQuality,
 } from '../src/operation/enemies';
@@ -723,6 +724,87 @@ describe('EnemySystem — FSM, telegraphs and attacks', () => {
 // ---------------------------------------------------------------------------
 // Damage, shields, elements
 // ---------------------------------------------------------------------------
+
+describe('EnemySystem — localized impacts', () => {
+  const spawn = { x: 0, y: 0, z: 18 };
+  it.each([
+    ['goon', 'head', 17.5], ['enforcer', 'torso', 10],
+    ['elite_agent', 'leftArm', 7.5], ['jetpack', 'rightArm', 7.5],
+    ['rival_skater', 'leftLeg', 8.5], ['rollerblade', 'rightLeg', 8.5],
+  ] as const)('%s: %s applies its modifier, poses the joint and recovers', (id, hitZone, expected) => {
+    const h = makeHarness();
+    const enemy = h.sys.spawnEnemy(id, spawn);
+    expect(isHumanoidEnemy(id)).toBe(true);
+    const joint = h.sys.group.getObjectByName(hitZone)!;
+    const result = h.sys.takeDamage(enemy.id, 10, { hitZone });
+    expect(result?.damage).toBeCloseTo(expected);
+    expect(h.events.at(-1)).toMatchObject({ type: 'enemy:damaged', hitZone, health: enemy.health - expected });
+    h.run(0.067);
+    if (hitZone === 'head' || hitZone === 'torso') {
+      expect(joint.rotation.x).toBeGreaterThan(0.2);
+    } else {
+      const sign = hitZone.startsWith('left') ? -1 : 1;
+      expect(sign * joint.position.x).toBeGreaterThan(0);
+      expect(sign * joint.rotation.z).toBeGreaterThan(0.25);
+      const opposite = (sign < 0 ? 'right' : 'left') + hitZone.replace(/^(left|right)/, '');
+      expect(h.sys.group.getObjectByName(opposite)!.rotation.z).toBe(0);
+    }
+    h.run(0.4);
+    expect(joint.rotation.z).toBe(0);
+    expect(Math.abs(joint.rotation.x)).toBeLessThan(0.06);
+    h.sys.dispose();
+  });
+
+  it('stumbles during pursuit, then resumes full speed without interrupting the FSM', () => {
+    const h = makeHarness();
+    const enemy = h.sys.spawnEnemy('goon', spawn);
+    h.run(1.2);
+    const speed = () => Math.abs(h.sys.getSnapshots()[0].velocity.z);
+    const before = speed();
+    expect(before).toBeGreaterThan(0);
+    h.sys.takeDamage(enemy.id, 10, { hitZone: 'rightLeg' });
+    h.run(0.1);
+    expect(speed()).toBeLessThan(before / 2);
+    expect(h.sys.getSnapshots()[0].state).toBe('chase');
+    h.run(0.4);
+    expect(speed()).toBeCloseTo(before);
+    h.sys.dispose();
+  });
+
+  it('keeps splash, status ticks, unzoned hits, machines, guards and bosses unmodified', () => {
+    const h = makeHarness();
+    const opts = { hitZone: 'head', fromPosition: { x: 0, y: 0, z: 0 } } as const;
+    for (const id of ['drone', 'heavy_mech', 'robot_guard', 'shield_robot', 'boss'] as const) {
+      const enemy = h.sys.spawnEnemy(id, spawn);
+      expect(isHumanoidEnemy(id)).toBe(false);
+      const res = h.sys.takeDamage(enemy.id, 10, opts);
+      expect(res?.damage).toBeCloseTo(id === 'shield_robot' ? 1.5 : 10);
+      expect(h.events.at(-1)).not.toHaveProperty('hitZone');
+    }
+    const enemy = h.sys.spawnEnemy('elite_agent', spawn);
+    expect(h.sys.takeDamage(enemy.id, 10, { ...opts, splash: true })?.damage).toBe(10);
+    expect(h.sys.takeDamage(enemy.id, 10)?.damage).toBe(10);
+    expect(h.sys.takeDamage(enemy.id, 10, { ...opts, crit: true, element: 'fire' })?.damage).toBeCloseTo(43.75);
+    h.run(0.6);
+    const hits = h.events.filter(e => e.type === 'enemy:damaged' && e.id === enemy.id);
+    expect(hits.map(e => 'hitZone' in e ? e.hitZone : undefined)).toEqual([undefined, undefined, 'head', undefined]);
+    expect(hits.at(-1)).toMatchObject({ damage: 0.6 });
+    h.sys.dispose();
+  });
+
+  it('tips over on a finishing impact and cleans up on the normal defeat timeline', () => {
+    const h = makeHarness();
+    const enemy = h.sys.spawnEnemy('goon', spawn);
+    const body = h.sys.group.getObjectByName('leftLeg')!.parent!;
+    expect(h.sys.takeDamage(enemy.id, 25, { hitZone: 'head' })?.killed).toBe(true);
+    h.run(0.5);
+    expect(body.rotation.x).toBeGreaterThan(1.3);
+    h.run(0.3);
+    expect(h.sys.group.getObjectByName('leftLeg')).toBeUndefined();
+    expect(h.events.filter(e => e.type === 'enemy:defeated')).toHaveLength(1);
+    h.sys.dispose();
+  });
+});
 
 describe('EnemySystem — damage model', () => {
   it('shield robot blocks frontal shots, takes full rear/splash damage, and drops its guard when staggered', () => {

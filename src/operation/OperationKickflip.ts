@@ -66,7 +66,10 @@ import {
   type StyleModifiers,
   type StyleSystemEvent,
 } from './style';
-import { CombatSystem } from './combat';
+import { CombatSystem, type EnemyPort, type EnemyTarget } from './combat';
+import { bodyZones, reticleTarget, zoneLabels } from './Targeting';
+import type { HitZone } from './HitZones';
+import { RunDrops } from './RunDrops';
 import {
   OPERATION_MODES,
   TRICK_OR_DIE,
@@ -265,6 +268,7 @@ function arenaPoint(arena: ArenaDefinition, local: Readonly<Vec3>): Vec3 {
 
 /** Enemy snapshots use feet-origin positions; combat targets need torso centres. */
 function enemyBodyOffset(archetypeId: string, bossId?: string): number {
+  if (archetypeId === 'drone' || archetypeId === 'jetpack') return 0;
   if (bossId && BOSS_BY_ID[bossId]) return Math.max(0.8, BOSS_BY_ID[bossId].height * 0.48);
   const def = (ENEMY_BY_ID as Record<string, { height?: number } | undefined>)[archetypeId];
   const h = finite(def?.height, 1.8);
@@ -370,6 +374,10 @@ export class OperationKickflip {
   private freeCameraDir = new THREE.Vector3();
   private tmpV = new THREE.Vector3();
   private gore!: GoreBurst;
+  private drops!: RunDrops;
+  private readonly collected = new Set<string>();
+  private shotPulse = 0;
+  private queuedTap = 0;
   private hitMarkerTimer = 0;
   private hitLabel = '';
   private propHitCount = 0;
@@ -437,6 +445,7 @@ export class OperationKickflip {
 
     this.vfx = new OperationVfx({ scene, quality });
     this.gore = new GoreBurst(scene);
+    this.drops = new RunDrops(scene);
     if (!this.vfx.group.parent) scene.add(this.vfx.group);
 
     this.env = new OperationEnvironment({ scene, physics });
@@ -728,6 +737,7 @@ export class OperationKickflip {
   };
 
   private clearHeldInputs(): void {
+    this.queuedTap = 0;
     this.physKeys.clear();
     this.physFireHeld = false;
     this.physAimHeld = false;
@@ -831,50 +841,44 @@ export class OperationKickflip {
     this.refreshRuntime(true);
   }
 
+  private runWeaponIds() {
+    return [...new Set([...this.unlockedWeaponIds(), ...this.collected])];
+  }
+
+  private resolveRunWeapon(id: string, ownedComponents: string[]) {
+    const resolved = resolveWeaponRuntime(id, getCustomization(this.loadoutState, id), { ownedComponents, applyUpgradeTier: true });
+    return this.applyWaveModifiers({
+      ...resolved,
+      stats: { ...resolved.stats, magazineSize: Math.ceil(resolved.stats.magazineSize * 1.5) },
+    });
+  }
+
+  private collectDrop(weapon: WeaponDefinition, position: Vec3) {
+    this.collected.add(weapon.id);
+    this.combat.setUnlockedWeapons(this.runWeaponIds());
+    // Register just this pickup: other weapons keep their current ammo and cooldowns.
+    const runtime = this.resolveRunWeapon(weapon.id, this.unlockedComponentIds());
+    this.combat.setLoadout(runtime);
+    this.showWeapon(runtime);
+    this.opAudio.playPickup(weapon.rarity);
+    this.vfx.spawnPickup(position, toThreeColor(weapon.model.accent));
+    this.ctx.toast(`RUN PICKUP • ${weapon.name} — ${weapon.baseStats.fireMode.toUpperCase()}`, 'success', 2.4);
+  }
+
+  private showWeapon(runtime: ResolvedWeaponRuntime) {
+    this.runtime = runtime;
+    this.style.setLoadoutEffects(runtime.effects);
+    this.viewmodel.setWeapon(runtime.weaponId, runtime.appearance);
+    this.viewmodel.triggerSwitch();
+    this.shotPulse = this.queuedTap = 0;
+  }
+
   private refreshRuntime(persist = true): void {
-    const weaponId = this.loadoutState.activeWeaponId || WEAPON_DEFINITIONS[0]?.id || 'liberty-belle';
+    const weaponId = this.loadoutState.activeWeaponId;
     const ownedComponents = this.unlockedComponentIds();
-    const unlockedIds = this.unlockedWeaponIds();
-    const runtimes: ResolvedWeaponRuntime[] = [];
-    let activeRuntime: ResolvedWeaponRuntime | null = null;
-    for (const id of unlockedIds) {
-      let customization: any;
-      try {
-        customization = getCustomization
-          ? getCustomization(this.loadoutState, id)
-          : this.loadoutState.customizations[id];
-      } catch {
-        customization = null;
-      }
-      if (!customization) {
-        try {
-          customization = restoreDefaults ? restoreDefaults(id, ownedComponents) : undefined;
-        } catch {
-          customization = undefined;
-        }
-      }
-      let resolved: ResolvedWeaponRuntime | null = null;
-      try {
-        resolved = resolveWeaponRuntime(id, customization as never, {
-          ownedComponents,
-          applyUpgradeTier: true,
-        });
-      } catch {
-        resolved = null;
-      }
-      if (!resolved) continue;
-      // Apply Terry's extra ammo once per fresh loadout, never on weapon swaps.
-      const modified = this.applyWaveModifiers({
-        ...resolved,
-        stats: { ...resolved.stats, magazineSize: Math.ceil(resolved.stats.magazineSize * 1.5) },
-      });
-      runtimes.push(modified);
-      if (id === weaponId) activeRuntime = modified;
-    }
-    if (!activeRuntime) {
-      activeRuntime = runtimes[0] ?? null;
-      if (activeRuntime) this.loadoutState.activeWeaponId = activeRuntime.weaponId;
-    }
+    const unlockedIds = this.runWeaponIds();
+    const runtimes = unlockedIds.map(id => this.resolveRunWeapon(id, ownedComponents));
+    const activeRuntime = runtimes.find(r => r.weaponId === weaponId) ?? runtimes[0];
     if (!activeRuntime) return;
     this.runtime = activeRuntime;
     this.style.setLoadoutEffects(this.runtime.effects);
@@ -976,6 +980,9 @@ export class OperationKickflip {
   isOperationMode(): boolean {
     return this.active && this.activeMode !== 'free';
   }
+
+  isAiming(): boolean { return this.physAimHeld || this.debugInput.aimHeld === true; }
+  getShotPulse(): number { return this.shotPulse; }
 
   isCombatActive(): boolean {
     return this.isOperationMode();
@@ -1106,6 +1113,9 @@ export class OperationKickflip {
   }
 
   private resetRunState(): void {
+    this.drops.clear();
+    this.collected.clear();
+    this.shotPulse = this.queuedTap = 0;
     this.hitMarkerTimer = 0;
     this.gore.clear();
     this.waveUpgrades = { ...DEFAULT_WAVE_UPGRADE_STATS };
@@ -1269,6 +1279,8 @@ export class OperationKickflip {
       this.invincible = s.invincible === true;
     }
     this.enterMode(mode, spawn, arena);
+    this.drops.start(spawn, this.ctx.physics, this.runtime!.weaponId,
+      mode === 'freedom-run' ? this.freedomRunCourse?.getGates() : undefined);
     if (mode === 'freedom-run') {
       this.startFreedomRun();
     } else if (mode === 'sandbox') {
@@ -1375,6 +1387,7 @@ export class OperationKickflip {
       }
     }
     const chapterLabel = this.chapter ? `CHAPTER ${this.chapter.number}: ${this.chapter.title}` : 'OPERATION KICKFLIP';
+    this.drops.start(spawn, this.ctx.physics, this.runtime!.weaponId);
     this.ui.showComicTransition?.(
       mission.codename || mission.title,
       `${chapterLabel} - ${mission.locationName}`,
@@ -1521,7 +1534,9 @@ export class OperationKickflip {
       if (ev.damage > 0 && ev.position) {
         this.gore.burst(ev.position, enemyBodyOffset(ev.archetypeId), ev.health <= 0 || ev.crit);
       }
-      this.hitLabel = ev.health <= 0 ? 'KO!' : ev.damage > 0 ? `−${Math.ceil(ev.damage)}` : 'BLOCKED';
+      const zone = ev.hitZone as HitZone | undefined;
+      const location = zone ? zoneLabels[zone] + ' ' : '';
+      this.hitLabel = ev.health <= 0 ? `${location}KO!` : ev.damage > 0 ? `${location}−${Math.ceil(ev.damage)}` : 'BLOCKED';
       this.hitMarkerTimer = 0.35;
       this.opAudio.playEnemyHit?.(ev.element, ev.crit === true);
       return;
@@ -1910,6 +1925,11 @@ export class OperationKickflip {
     const arena = this.arena;
     const mods = this.style.getModifiers();
     const frame = this.consumeInput();
+    this.shotPulse = Math.max(0, this.shotPulse - dt / 0.18);
+    if (player.mode !== 'bail') {
+      const drop = this.drops.step(dt, player.position, this.runtime!.weaponId);
+      if (drop) this.collectDrop(drop, player.position);
+    }
     const inCampaign = this.activeRun === 'campaign';
     const bossActive = !!this.enemies.getBossHud?.();
 
@@ -1937,13 +1957,21 @@ export class OperationKickflip {
 
     // --- Camera aim + combat ------------------------------------------------
     const origin = this.tmpV.set(player.position.x, player.position.y + 1.55, player.position.z);
-    const aimDir = this.computeAimDirection(origin);
     const enemyPort = this.makeEnemyPort();
+    const camera = this.ctx.camera;
+    const aimDir = camera.getWorldDirection(this.freeCameraDir);
+    const selection = reticleTarget(camera.position, aimDir, enemyPort.getAliveEnemies(), frame.aimHeld);
+    if (selection) aimDir.copy(selection).sub(origin).normalize();
     let combatResult: any = null;
+    // Keep a quick tap just before a semi-auto cooldown ends. Never replay a
+    // press across a reload, swap or charge release.
+    this.queuedTap = Math.max(0, this.queuedTap - dt);
+    if (frame.firePressed && this.runtime?.stats.fireMode === 'semi') this.queuedTap = 0.11;
+    if (frame.reloadPressed || frame.cycleWeapon) this.queuedTap = 0;
     try {
       combatResult = this.combat.step(dt, {
         fireHeld: frame.fireHeld,
-        firePressed: frame.firePressed,
+        firePressed: frame.firePressed || this.queuedTap > 0,
         reloadPressed: frame.reloadPressed,
         cycleWeapon: frame.cycleWeapon,
       }, {
@@ -1956,31 +1984,22 @@ export class OperationKickflip {
     } catch (err) {
       console.error('[Operation] Combat update failed', err);
     }
-    if (frame.cycleWeapon !== 0) this.opAudio.playWeaponSwitch?.();
+    if (combatResult?.shotsFired || combatResult?.reloading || combatResult?.dryFire) this.queuedTap = 0;
     if (combatResult?.reloadStarted) this.opAudio.playReload?.(this.runtime?.weapon.audioProfile);
     if (combatResult?.dryFire) this.opAudio.playDryFire?.();
     // Keep the active runtime in sync when combat cycles/equips weapons.
-    try {
-      const currentLoadout = this.combat.getLoadout?.();
-      if (currentLoadout && currentLoadout.weaponId !== this.runtime?.weaponId) {
-        const mod = this.applyWaveModifiers(currentLoadout);
-        this.runtime = mod;
-        this.loadoutState.activeWeaponId = mod.weaponId;
-        this.style.setLoadoutEffects(mod.effects);
-        this.viewmodel.setWeapon(mod.weaponId, mod.appearance);
+    const currentLoadout = this.combat.getLoadout();
+    if (currentLoadout && currentLoadout.weaponId !== this.runtime?.weaponId) {
+      this.showWeapon(currentLoadout);
+      this.opAudio.playWeaponSwitch();
+      if (!this.collected.has(currentLoadout.weaponId) && this.activeMode !== 'sandbox') {
+        this.loadoutState.activeWeaponId = currentLoadout.weaponId;
         saveOperationLoadout(this.loadoutState, safeStorage());
-        this.opAudio.playWeaponSwitch?.();
       }
-    } catch {
-      /* ignore */
     }
     // Destructible scenery hit by weapon fire.
-    if ((frame.fireHeld || frame.firePressed) && this.runtime) {
+    if (combatResult?.shotsFired && this.runtime) {
       this.damageDestructibleAlongAim(player, origin, aimDir, dt);
-    }
-    const hudWeapon = this.combat.getHudState?.();
-    if (hudWeapon && this.runtime) {
-      this.viewmodel.setWeapon?.(this.runtime.weaponId, this.runtime.appearance);
     }
 
     // --- Enemies ------------------------------------------------------------
@@ -2031,9 +2050,11 @@ export class OperationKickflip {
     }
 
     // --- Viewmodel / audio triggers ------------------------------------------
-    if (frame.firePressed) this.viewmodel.triggerFire?.(1);
-    if (frame.reloadPressed) this.viewmodel.triggerReload?.();
-    if (frame.cycleWeapon !== 0) this.viewmodel.triggerSwitch?.();
+    if (combatResult?.shotsFired) {
+      this.shotPulse = 1;
+      this.viewmodel.triggerFire(1);
+    }
+    if (combatResult?.reloadStarted) this.viewmodel.triggerReload();
     if (frame.inspectPressed) this.viewmodel.triggerInspect?.();
 
     // --- Objective beacons visibility ---------------------------------------
@@ -2046,65 +2067,31 @@ export class OperationKickflip {
     void bossActive;
   }
 
-  private computeAimDirection(origin: THREE.Vector3): THREE.Vector3 {
-    // Rank visible targets against the actual screen centre, even in free look.
-    // Resolve the direction from Terry only after accounting for camera offset.
-    const camera = this.ctx.camera;
-    const dir = camera.getWorldDirection(this.freeCameraDir);
-    let bestError = 0.14, nearest = Infinity;
-    let best: Vec3 | undefined;
+  private makeEnemyPort(): EnemyPort {
+    const targets: EnemyTarget[] = [];
     for (const e of this.enemies.getSnapshots()) {
       if (!e.alive) continue;
-      const y = e.position.y + enemyBodyOffset(e.archetypeId, e.bossId);
-      const dx = e.position.x - camera.position.x, dy = y - camera.position.y, dz = e.position.z - camera.position.z;
-      const depth = dx * dir.x + dy * dir.y + dz * dir.z;
-      if (depth < 0.1) continue;
-      const offset = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - depth * depth));
-      const error = Math.max(0, offset - enemyRadiusFor(e.archetypeId, e.bossId)) / depth;
-      if (error > bestError || (error === bestError && depth >= nearest)) continue;
-      bestError = error;
-      nearest = depth;
-      best = { x: e.position.x, y, z: e.position.z };
+      targets.push({
+        id: e.id, alive: true, isBoss: e.isBoss, velocity: e.velocity,
+        position: { ...e.position, y: e.position.y + enemyBodyOffset(e.archetypeId, e.bossId) },
+        hitZones: bodyZones(e), radius: enemyRadiusFor(e.archetypeId, e.bossId),
+      });
     }
-    if (best) dir.copy(best).sub(origin).normalize();
-    return dir;
-  }
-
-  private makeEnemyPort() {
     return {
-      getAliveEnemies: () => {
-        const out: any[] = [];
-        try {
-          for (const e of this.enemies.getSnapshots?.() ?? []) {
-            if (!e.alive) continue;
-            out.push({
-              id: e.id,
-              // Combat ray/projectile tests use target position as sphere centre;
-              // EnemySnapshot.position is at the feet, so aim at the torso.
-              position: {
-                x: e.position.x,
-                y: e.position.y + enemyBodyOffset(e.archetypeId, e.bossId),
-                z: e.position.z,
-              },
-              radius: enemyRadiusFor(e.archetypeId, e.bossId),
-              alive: e.alive,
-              isBoss: e.isBoss === true,
-              velocity: { x: e.velocity?.x ?? 0, y: e.velocity?.y ?? 0, z: e.velocity?.z ?? 0 },
-            });
-          }
-        } catch {
-          /* ignore */
-        }
-        return out;
-      },
+      getAliveEnemies: () => targets,
       damageEnemy: (id: string, amount: number, opts?: any) => {
         try {
           const res = this.enemies.takeDamage(id, amount, {
             element: opts?.element,
+            hitZone: opts?.hitZone,
             crit: opts?.crit,
             splash: opts?.splash,
             fromPosition: opts?.fromPosition ?? { x: this.ctx.camera.position.x, y: this.ctx.camera.position.y, z: this.ctx.camera.position.z },
           });
+          if (res?.killed) {
+            const enemy = targets.find(t => t.id === id);
+            if (enemy) enemy.alive = false;
+          }
           return res ?? null;
         } catch {
           return null;
@@ -2471,6 +2458,7 @@ export class OperationKickflip {
     course.configureLap(this.freedomSeed, difficulty);
     course.setVisible(true);
     const start = course.getStartPose();
+    this.drops.start(start, this.ctx.physics, this.runtime!.weaponId, course.getGates());
     this.arcadeCombo = Math.min(25, this.arcadeCombo + 0.25);
     this.style.addEnergy(25, 'freedom-lap');
     this.ctx.beginOperationPlay({
@@ -2668,6 +2656,7 @@ export class OperationKickflip {
     const blocking = this.isBlockingOverlay();
     // Independent camera shake slider: short-lived additive kick on fire/explosions/hits.
     if (!blocking && this.ctx.getFlow() === 'playing') this.gore.update(clampDt);
+    this.drops.animate(this.simClock, camera);
     const shakeStrength = clamp(finite(this.ctx.settings.get().cameraShake, 1), 0, 1.5);
     if (this.cameraShakeImpulse > 0.001 && shakeStrength > 0 && !blocking && this.ctx.getFlow() === 'playing') {
       const t = this.simClock * 61;
@@ -2684,7 +2673,7 @@ export class OperationKickflip {
           player,
           board,
           camera,
-          firing: this.physFireHeld || this.debugInput.fireHeld === true || (hudWeapon?.reloadProgress === 0 && false),
+          firing: this.shotPulse > 0.7,
           firePulse: 0,
           aiming: this.physAimHeld || this.debugInput.aimHeld === true,
           reloading: hudWeapon?.reloading === true,
@@ -2899,6 +2888,7 @@ export class OperationKickflip {
     if (this.nearStation) {
       return `[E] ${this.nearStation.label} - ${this.nearStation.description}`;
     }
+    if (this.simClock < 8 && !this.collected.size) return 'Skate through a card to equip it for this run · Wheel to switch · P camera';
     if (this.activeMode === 'sandbox') return 'SANDBOX - LMB fire - RMB aim - R reload - 1-5 style abilities - H garage - M mission map';
     if (this.activeMode === 'trick-or-die') return 'TRICK OR DIE - keep moving & landing tricks to keep Style Energy alive';
     if (this.inGarage) return 'HOME BASE - approach a station and press E - H opens the garage menu';
@@ -3009,6 +2999,9 @@ export class OperationKickflip {
   deactivate(): void {
     if (!this.active && this.activeMode === 'free') return;
     this.active = false;
+    this.drops.clear();
+    this.collected.clear();
+    this.combat.setUnlockedWeapons(this.unlockedWeaponIds());
     this.gore.clear();
     this.activeMode = 'free';
     this.activeRun = null;
@@ -3092,6 +3085,7 @@ export class OperationKickflip {
     if (this.disposed) return;
     this.disposed = true;
     this.gore.dispose();
+    this.drops.clear();
     this.removeListeners();
     this.unsubSettings?.();
     for (const off of this.eventUnsubs) {
@@ -3164,8 +3158,5 @@ type OperationMasterySandbox = {
   enemyDensity: number;
   invincible: boolean;
 };
-
-
-
 
 

@@ -460,7 +460,7 @@ export class WeaponViewModel {
     if (this.disposed) return;
     const id = typeof weaponId === 'string' && weaponId.length > 0 ? weaponId : DEFAULT_WEAPON_ID;
     if (this.weaponModel && id === this.weaponId) {
-      if (appearance) {
+      if (appearance && appearance !== this.appearance) {
         this.appearance = appearance;
         try {
           applyWeaponAppearance(this.weaponModel, appearance);
@@ -471,7 +471,7 @@ export class WeaponViewModel {
       return;
     }
     if (this.weaponModel) {
-      this.weaponMount.remove(this.weaponModel);
+      this.weaponModel.removeFromParent();
       try {
         disposeWeaponModel(this.weaponModel);
       } catch {
@@ -530,15 +530,28 @@ export class WeaponViewModel {
       len = design * scale;
     }
     len = clamp(len * this.weaponScale, 0.1, 1.2);
-    const gripY = -0.125 * len;
-    const gripZ = 0.065 * len;
+    const long = clamp01((len - 0.3) / 0.52);
+    const gripY = -0.12 * len;
+    const gripZ = lerp(0.1, 0.235, long) * len;
     this.rightAnchor.set(0.008, gripY - 0.004, gripZ + 0.002);
-    const long = clamp01((len - 0.28) / 0.7);
-    const leftZ = gripZ - 0.012 - long * 0.3;
-    const leftX = lerp(-0.026, -0.014, clamp01((len - 0.3) / 0.6));
+    const leftZ = gripZ - 0.045 - long * 0.225;
+    const leftX = lerp(-0.043, -0.032, long);
     const leftY = lerp(gripY - 0.008, 0.02 * len - 0.055, clamp01((len - 0.35) / 0.5));
     this.leftAnchor.set(leftX, leftY, leftZ);
     this.ejectLocal.set(0.022, gripY + 0.032, gripZ - 0.045);
+  }
+
+  /** The equipped model has exactly one owner and one visible parent across camera cuts. */
+  setCarryMount(mount: THREE.Group | null): THREE.Group | null {
+    const model = this.weaponModel;
+    const parent = mount ?? this.weaponMount;
+    if (model && model.parent !== parent) parent.add(model);
+    return model;
+  }
+
+  copyHandAnchors(left: THREE.Vector3, right: THREE.Vector3): void {
+    left.copy(this.leftAnchor);
+    right.copy(this.rightAnchor);
   }
 
   setVisible(visible: boolean): void {
@@ -681,7 +694,9 @@ export class WeaponViewModel {
     const reloadCtx = reloading ? Math.sin(Math.PI * reloadProgress) : 0;
     const reloadP = this.reloadTimer > 0 ? clamp01(1 - this.reloadTimer / RELOAD_TIME) : 0;
     const reloadManual = this.reloadTimer > 0 ? Math.sin(Math.PI * reloadP) : 0;
-    this.reloadDrop = clamp01(Math.max(reloadCtx, reloadManual));
+    // The game clock wins over the preview timer, including in slow motion.
+    if (reloading) this.reloadTimer = 0;
+    this.reloadDrop = clamp01(reloading ? reloadCtx : reloadManual);
 
     const switchCtx = switching ? Math.sin(Math.PI * switchProgress) : 0;
     const switchP = this.switchTimer > 0 ? clamp01(1 - this.switchTimer / SWITCH_TIME) : 0;
@@ -756,7 +771,7 @@ export class WeaponViewModel {
     const aim = this.aimBlend;
     const baseX = lerp(HIP_POS.x, AIM_POS.x, aim);
     const baseY = lerp(HIP_POS.y, AIM_POS.y, aim);
-    const baseZ = lerp(HIP_POS.z, AIM_POS.z, aim);
+    const baseZ = lerp(HIP_POS.z, AIM_POS.z, aim) - Math.max(0, this.rightAnchor.z - 0.07);
     let rx = lerp(HIP_EULER.x, AIM_EULER.x, aim);
     let ry = lerp(HIP_EULER.y, AIM_EULER.y, aim);
     let rz = lerp(HIP_EULER.z, AIM_EULER.z, aim);
@@ -901,8 +916,14 @@ export class WeaponViewModel {
     this._handR.copy(this.rightAnchor).applyMatrix4(this.weaponMount.matrix);
     this._handL.copy(this.leftAnchor).applyMatrix4(this.weaponMount.matrix);
 
-    this.poseArm(this.armRigs[0], this._handL, this._shoulderL, 0.34);
-    this.poseArm(this.armRigs[1], this._handR, this._shoulderR, -0.38);
+    // Sweep the free glove out, then curl it back underneath. Keep the other
+    // hand pinned and let the cuff and wrist cell turn with the flourish.
+    const sweep = rd * Math.cos(Math.PI * (reloading ? reloadProgress : reloadP));
+    this._handL.x -= 0.079 * rd + 0.032 * sweep;
+    this._handL.y -= 0.043 * rd + 0.032 * sweep;
+    this._handL.z += 0.084 * rd;
+    this.poseArm(this.armRigs[0], this._handL, this._shoulderL, 0.61 + rz * 0.48 - rd * 0.88 - sweep * 0.4);
+    this.poseArm(this.armRigs[1], this._handR, this._shoulderR, -0.79 + rz * 0.72 - kick * 0.08);
 
     // --- Weapon model animation (charge rings, reactive glow, charm sway) -----------
     if (this.weaponModel) {
@@ -1063,7 +1084,7 @@ export class WeaponViewModel {
     this.disposed = true;
     this.visible = false;
     if (this.weaponModel) {
-      this.weaponMount.remove(this.weaponModel);
+      this.weaponModel.removeFromParent();
       try {
         disposeWeaponModel(this.weaponModel);
       } catch {

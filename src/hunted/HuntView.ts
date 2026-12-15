@@ -3,6 +3,7 @@ import type { PlayerState } from '../contracts';
 import { h, setText } from '../ui/dom';
 import { BLAST_ANGLE, BLAST_RANGE, FLAME_RADIUS, PULSE_RADIUS, RECHARGE, RUN_SECONDS, type Pursuit } from './Pursuit';
 import { makeRunner, wardrobeSize } from './Wardrobe';
+import { contactPoint, poseRunner } from './RunnerPose';
 import './hunted.css';
 import { CarryView } from './CarryView';
 import { GoreBurst } from '../effects/GoreBurst';
@@ -48,13 +49,16 @@ export class HuntView {
 
   constructor(private readonly run: Pursuit, scene: THREE.Scene, ui: HTMLElement) {
     this.carry = new CarryView(run);
-    run.onRepel = agent => this.gore.burst(agent, 1, true);
     this.group.add(this.carry.group);
     const start = Math.floor(Math.random() * wardrobeSize);
     const cast = Array.from({ length: wardrobeSize }, (_, i) => makeRunner(i + start));
     this.runners = cast.slice(0, run.agents.length);
     this.reserves = cast.slice(run.agents.length);
     this.looks = run.agents.map(a => a.appearance);
+    run.onRepel = (agent, reaction) => {
+      const { feet, height } = contactPoint(this.runners[agent.index], agent, reaction);
+      this.gore.burst(feet, height, false);
+    };
     for (const { root } of cast) {
       root.visible = false;
       this.group.add(root);
@@ -92,9 +96,9 @@ export class HuntView {
         this.runners[a.index] = this.reserves.shift()!;
         this.looks[a.index] = a.appearance;
       }
-      const { root, torso, marker, limbs } = this.runners[a.index];
+      const runner = this.runners[a.index];
       const dot = this.dots[a.index];
-      root.visible = a.active;
+      runner.root.visible = a.active;
       dot.hidden = !a.active;
       if (!a.active) continue;
       const dx = a.x - player.position.x, dz = a.z - player.position.z;
@@ -103,21 +107,7 @@ export class HuntView {
       const radius = Math.min(distance * 2.5, 46);
       dot.style.transform = `translate(${radius * Math.sin(angle)}px,${-radius * Math.cos(angle)}px)`;
       dot.style.background = a.stunned ? '#82ffeb' : distance <= PULSE_RADIUS ? '#ff4c2d' : '#ffbf56';
-      root.position.set(a.x, a.y, a.z);
-      root.rotation.y = a.yaw;
-      const lean = Math.min(1, a.stunned * 2);
-      const stride = !run.started || a.stunned || distance < 1.08 ? 0 : Math.sin(a.stride);
-      torso.position.y = 0.9 - 0.32 * lean - 0.045 * Math.abs(stride);
-      torso.rotation.x = -lean + (run.started ? 0.13 : 0);
-      marker.material.color.set(a.stunned ? 0x33feda : a.reach ? 0xffffff : 0xff3f1e);
-      marker.scale.setScalar(a.reach ? 1.6 : 1);
-      marker.position.y = 2.28 - lean * 0.65;
-      for (const { leg, shin, arm, sign } of limbs) {
-        const swing = stride * sign;
-        leg.rotation.x = swing * 0.65 - 0.18 - lean * 0.55;
-        shin.rotation.x = Math.max(0, swing) * 0.78 + lean;
-        arm.rotation.x = a.reach ? -1.05 : -swing * 0.95 - lean * 0.8;
-      }
+      poseRunner(runner, a, run.time, run.started, distance);
       if (a.reach) warning = true;
     }
     this.ring.visible = !!run.pulse && run.pulseAge < 0.45;

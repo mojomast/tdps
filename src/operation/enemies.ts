@@ -31,6 +31,7 @@ import type {
   WaveDef,
 } from '../contracts';
 import { BOSS_ATTACKS, BOSS_DEFINITIONS, BOSS_BY_ID, getBoss } from './bosses';
+import type { HitZone } from './HitZones';
 
 // ---------------------------------------------------------------------------
 // Enemy archetypes (exactly 10)
@@ -260,6 +261,18 @@ export const ENEMY_ARCHETYPE_IDS: readonly EnemyArchetypeId[] = Object.freeze(
 
 export type EnemySystemQuality = 'low' | 'medium' | 'high' | 'ultra';
 
+/** Actor-local axes: facing -Z, left -X, right +X. */
+export type EnemyHitZone = HitZone;
+
+export function isHumanoidEnemy(id: EnemyArchetypeId): boolean {
+  return id === 'goon' || id === 'enforcer' || id === 'rival_skater' ||
+    id === 'jetpack' || id === 'rollerblade' || id === 'elite_agent';
+}
+
+const ZONE_DAMAGE: Record<EnemyHitZone, number> = {
+  head: 1.75, torso: 1, leftArm: 0.75, rightArm: 0.75, leftLeg: 0.85, rightLeg: 0.85,
+};
+
 export interface EnemySpawnedEvent {
   type: 'enemy:spawned';
   id: string;
@@ -290,6 +303,7 @@ export interface EnemyAttackEvent {
 
 export interface EnemyDamagedEvent {
   type: 'enemy:damaged';
+  hitZone?: EnemyHitZone;
   id: string;
   archetypeId: EnemyArchetypeId;
   damage: number;
@@ -390,6 +404,8 @@ export interface SpawnEnemyOptions {
 }
 
 export interface EnemyDamageOptions {
+  /** Direct humanoid impacts only. Splash, status ticks and machines are unzoned. */
+  hitZone?: EnemyHitZone;
   element?: ElementId;
   fromPosition?: Vec3;
   crit?: boolean;
@@ -431,6 +447,7 @@ const TAU = Math.PI * 2;
 const GLOW_BASE = 1.8;
 const PROJECTILE_HIT_RADIUS = 0.6;
 const DEATH_DURATION = 0.75;
+const REACTION_DURATION = 0.4;
 const BOSS_DEATH_DURATION = 1.4;
 const MAX_ACTORS = 48;
 const MAX_SUMMONS = 5;
@@ -597,6 +614,7 @@ interface SpinRef {
 interface ModelRig {
   root: THREE.Group;
   body: THREE.Group;
+  upper?: { torso: THREE.Group; head: THREE.Group };
   legs: THREE.Group[];
   arms: THREE.Group[];
   spinners: SpinRef[];
@@ -627,9 +645,20 @@ function newRig(): ModelRig {
 
 const HALF_PI = Math.PI / 2;
 
+// Keep mesh coordinates in model space; rotate the whole outfit at the hips
+// and the head (including hats/visors) independently at the neck.
+function addUpperBody(rig: ModelRig, neckY: number) {
+  const torso = addPivot(rig.body, 0, 0, 0);
+  torso.pivot = new THREE.Vector3(0, rig.legs[0].position.y, 0);
+  const head = addPivot(torso, 0, 0, 0);
+  head.pivot = new THREE.Vector3(0, neckY, 0);
+  rig.upper = { torso, head };
+  return rig.upper;
+}
+
 function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): ModelRig {
   const rig = newRig();
-  const body = rig.body;
+  let body = rig.body;
 
   switch (silhouette) {
     case 'enforcer': {
@@ -639,13 +668,15 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       const legR = addPivot(body, 0.15, 0.92, 0);
       addPart(legR, 'box', m.dark, 0, -0.46, 0, 0.21, 0.92, 0.26);
       rig.legs.push(legL, legR);
+      const upper = addUpperBody(rig, 1.71);
+      body = upper.torso;
       addPart(body, 'box', m.body, 0, 1.36, 0.02, 0.64, 0.82, 0.38);
       addPart(body, 'box', m.body, 0, 0.92, 0.22, 0.54, 0.62, 0.14);
       addPart(body, 'box', m.accent, -0.42, 1.68, 0, 0.26, 0.2, 0.46);
       addPart(body, 'box', m.accent, 0.42, 1.68, 0, 0.26, 0.2, 0.46);
-      addPart(body, 'sphere', m.skin, 0, 1.9, -0.02, 0.44, 0.48, 0.44);
-      addPart(body, 'box', m.dark, 0, 2.08, 0, 0.44, 0.2, 0.46);
-      addPart(body, 'box', m.glow, 0, 1.96, -0.235, 0.34, 0.07, 0.05);
+      addPart(upper.head, 'sphere', m.skin, 0, 1.9, -0.02, 0.44, 0.48, 0.44);
+      addPart(upper.head, 'box', m.dark, 0, 2.08, 0, 0.44, 0.2, 0.46);
+      addPart(upper.head, 'box', m.glow, 0, 1.96, -0.235, 0.34, 0.07, 0.05);
       const armL = addPivot(body, -0.42, 1.62, 0);
       addPart(armL, 'box', m.body, 0, -0.3, 0, 0.18, 0.6, 0.2);
       const armR = addPivot(body, 0.42, 1.62, 0);
@@ -762,28 +793,38 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       const legR = addPivot(body, 0.15, 0.98, 0);
       addPart(legR, 'box', m.dark, 0, -0.38, 0, 0.19, 0.78, 0.22);
       rig.legs.push(legL, legR);
+      const upper = addUpperBody(rig, 1.58);
+      body = upper.torso;
       addPart(body, 'box', m.body, 0, 1.3, 0, 0.52, 0.64, 0.34);
       const armL = addPivot(body, -0.34, 1.52, 0);
       addPart(armL, 'box', m.accent, 0, -0.3, 0, 0.15, 0.58, 0.17);
       const armR = addPivot(body, 0.34, 1.52, 0);
       addPart(armR, 'box', m.accent, 0, -0.3, 0, 0.15, 0.58, 0.17);
       rig.arms.push(armL, armR);
-      addPart(body, 'sphere', m.skin, 0, 1.78, 0, 0.44, 0.48, 0.44);
-      addPart(body, 'box', m.accent, 0, 1.98, 0.02, 0.38, 0.12, 0.4);
-      addPart(body, 'box', m.accent, 0, 1.93, 0.24, 0.32, 0.05, 0.24);
-      addPart(body, 'box', m.glow, 0, 1.8, -0.2, 0.3, 0.07, 0.05);
+      addPart(upper.head, 'sphere', m.skin, 0, 1.78, 0, 0.44, 0.48, 0.44);
+      addPart(upper.head, 'box', m.accent, 0, 1.98, 0.02, 0.38, 0.12, 0.4);
+      addPart(upper.head, 'box', m.accent, 0, 1.93, 0.24, 0.32, 0.05, 0.24);
+      addPart(upper.head, 'box', m.glow, 0, 1.8, -0.2, 0.3, 0.07, 0.05);
       break;
     }
     case 'jetpack': {
       // Hovering bureaucrat with twin jet tanks (centred on root y=0).
-      addPart(body, 'box', m.dark, -0.15, -0.68, 0.02, 0.21, 0.64, 0.24);
-      addPart(body, 'box', m.dark, 0.15, -0.68, 0.02, 0.21, 0.64, 0.24);
+      for (const side of [-1, 1]) {
+        const leg = addPivot(body, side * 0.15, -0.36, 0.02);
+        addPart(leg, 'box', m.dark, 0, -0.32, 0, 0.21, 0.64, 0.24);
+        rig.legs.push(leg);
+      }
+      const upper = addUpperBody(rig, 0.32);
+      body = upper.torso;
       addPart(body, 'box', m.body, 0, 0.02, 0, 0.58, 0.66, 0.36);
       addPart(body, 'box', m.accent, 0, 0.08, -0.2, 0.1, 0.34, 0.05);
-      addPart(body, 'box', m.body, -0.37, 0.02, -0.02, 0.15, 0.52, 0.18, { rz: -0.12 });
-      addPart(body, 'box', m.body, 0.37, 0.02, -0.02, 0.15, 0.52, 0.18, { rz: 0.12 });
-      addPart(body, 'sphere', m.skin, 0, 0.52, 0, 0.44, 0.48, 0.44);
-      addPart(body, 'box', m.glow, 0, 0.54, -0.2, 0.28, 0.07, 0.05);
+      for (const side of [-1, 1]) {
+        const arm = addPivot(body, side * 0.37, 0.28, -0.02);
+        addPart(arm, 'box', m.body, 0, -0.26, 0, 0.15, 0.52, 0.18, { rz: side * 0.12 });
+        rig.arms.push(arm);
+      }
+      addPart(upper.head, 'sphere', m.skin, 0, 0.52, 0, 0.44, 0.48, 0.44);
+      addPart(upper.head, 'box', m.glow, 0, 0.54, -0.2, 0.28, 0.07, 0.05);
       addPart(body, 'cyl', m.accent, -0.23, 0.08, 0.3, 0.3, 0.66, 0.3);
       addPart(body, 'cyl', m.accent, 0.23, 0.08, 0.3, 0.3, 0.66, 0.3);
       addPart(body, 'cone', m.dark, -0.23, -0.36, 0.3, 0.24, 0.26, 0.24, { rx: Math.PI });
@@ -806,11 +847,13 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       const wheelR = addPart(legR, 'cyl', m.glow, 0, -0.68, -0.1, 0.2, 0.2, 0.2, { rz: HALF_PI });
       rig.legs.push(legL, legR);
       rig.spinners.push({ obj: wheelR, axis: 'x', speed: 0.1 });
+      const upper = addUpperBody(rig, 1.5);
+      body = upper.torso;
       addPart(body, 'box', m.body, 0, 1.24, 0.04, 0.54, 0.62, 0.36, { rx: -0.14 });
       addPart(body, 'box', m.accent, 0, 1.4, -0.06, 0.64, 0.3, 0.42);
-      addPart(body, 'sphere', m.skin, 0, 1.66, -0.06, 0.4, 0.44, 0.4);
-      addPart(body, 'sphere', m.body, 0, 1.78, -0.02, 0.5, 0.36, 0.54);
-      addPart(body, 'box', m.glow, 0, 1.68, -0.25, 0.32, 0.08, 0.06);
+      addPart(upper.head, 'sphere', m.skin, 0, 1.66, -0.06, 0.4, 0.44, 0.4);
+      addPart(upper.head, 'sphere', m.body, 0, 1.78, -0.02, 0.5, 0.36, 0.54);
+      addPart(upper.head, 'box', m.glow, 0, 1.68, -0.25, 0.32, 0.08, 0.06);
       const armL = addPivot(body, -0.36, 1.44, 0);
       addPart(armL, 'box', m.accent, 0, -0.27, 0, 0.16, 0.54, 0.18);
       const armR = addPivot(body, 0.36, 1.44, 0);
@@ -828,6 +871,8 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       addPart(legR, 'box', m.dark, 0, -0.48, 0, 0.21, 0.94, 0.26);
       addPart(legR, 'box', m.accent, 0, -0.92, -0.07, 0.23, 0.14, 0.4);
       rig.legs.push(legL, legR);
+      const upper = addUpperBody(rig, 1.68);
+      body = upper.torso;
       addPart(body, 'box', m.body, 0, 1.38, 0, 0.58, 0.72, 0.36);
       addPart(body, 'box', m.accent, 0, 1.44, -0.19, 0.18, 0.46, 0.05);
       addPart(body, 'box', m.body, 0, 0.88, 0.2, 0.46, 0.54, 0.1);
@@ -839,9 +884,9 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       addPart(armR, 'cyl', m.dark, 0, -0.6, -0.24, 0.12, 0.46, 0.12, { rx: HALF_PI });
       addPart(armR, 'sphere', m.glow, 0, -0.6, -0.48, 0.13, 0.13, 0.13);
       rig.arms.push(armL, armR);
-      addPart(body, 'sphere', m.skin, 0, 1.88, 0, 0.44, 0.5, 0.44);
-      addPart(body, 'box', m.dark, 0, 2.06, 0.02, 0.34, 0.14, 0.38);
-      addPart(body, 'box', m.glow, 0, 1.9, -0.21, 0.32, 0.07, 0.05);
+      addPart(upper.head, 'sphere', m.skin, 0, 1.88, 0, 0.44, 0.5, 0.44);
+      addPart(upper.head, 'box', m.dark, 0, 2.06, 0.02, 0.34, 0.14, 0.38);
+      addPart(upper.head, 'box', m.glow, 0, 1.9, -0.21, 0.32, 0.07, 0.05);
       break;
     }
     case 'goon':
@@ -852,14 +897,16 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       const legR = addPivot(body, 0.18, 0.86, 0);
       addPart(legR, 'box', m.dark, 0, -0.43, 0, 0.25, 0.86, 0.3);
       rig.legs.push(legL, legR);
+      const upper = addUpperBody(rig, 1.58);
+      body = upper.torso;
       addPart(body, 'box', m.body, 0, 1.26, 0, 0.74, 0.72, 0.46);
       addPart(body, 'sphere', m.body, 0, 1.1, -0.12, 0.78, 0.66, 0.62);
       addPart(body, 'box', m.accent, 0, 0.94, 0, 0.78, 0.11, 0.5);
       addPart(body, 'box', m.accent, 0, 1.3, -0.245, 0.12, 0.36, 0.05);
-      addPart(body, 'sphere', m.skin, 0, 1.78, -0.02, 0.48, 0.52, 0.48);
-      addPart(body, 'cyl', m.accent, 0, 2.0, 0, 0.56, 0.14, 0.56);
-      addPart(body, 'box', m.dark, 0, 1.94, -0.24, 0.36, 0.06, 0.22);
-      addPart(body, 'box', m.glow, 0, 1.82, -0.255, 0.24, 0.06, 0.05);
+      addPart(upper.head, 'sphere', m.skin, 0, 1.78, -0.02, 0.48, 0.52, 0.48);
+      addPart(upper.head, 'cyl', m.accent, 0, 2.0, 0, 0.56, 0.14, 0.56);
+      addPart(upper.head, 'box', m.dark, 0, 1.94, -0.24, 0.36, 0.06, 0.22);
+      addPart(upper.head, 'box', m.glow, 0, 1.82, -0.255, 0.24, 0.06, 0.05);
       const armL = addPivot(body, -0.46, 1.54, 0);
       addPart(armL, 'box', m.body, 0, -0.31, 0, 0.19, 0.62, 0.22);
       const armR = addPivot(body, 0.46, 1.54, 0);
@@ -869,6 +916,14 @@ function buildEnemyRig(silhouette: EnemyArchetypeDef['silhouette'], m: MatSet): 
       rig.arms.push(armL, armR);
       break;
     }
+  }
+  if (rig.upper) {
+    rig.upper.head.name = 'head';
+    rig.upper.torso.name = 'torso';
+    rig.arms[0].name = 'leftArm';
+    rig.arms[1].name = 'rightArm';
+    rig.legs[0].name = 'leftLeg';
+    rig.legs[1].name = 'rightLeg';
   }
   return rig;
 }
@@ -1217,6 +1272,8 @@ interface EnemyActor {
   poisonDps: number;
   poisonTick: number;
   hitFlash: number;
+  reaction?: { zone: EnemyHitZone; age: number };
+  stumbleTimer: number;
   ringFlash: number;
   guardActive: boolean;
   guardBroken: boolean;
@@ -1801,6 +1858,11 @@ export class EnemySystem {
   }
 
   private tickStatus(actor: EnemyActor, h: number): void {
+    if (actor.stumbleTimer > 0) actor.stumbleTimer = Math.max(0, actor.stumbleTimer - h);
+    if (actor.reaction) {
+      actor.reaction.age += h;
+      if (actor.reaction.age >= REACTION_DURATION) actor.reaction = undefined;
+    }
     if (actor.hitFlash > 0) actor.hitFlash = Math.max(0, actor.hitFlash - h);
     if (actor.ringFlash > 0) actor.ringFlash = Math.max(0, actor.ringFlash - h);
     if (actor.cooldown > 0) actor.cooldown = Math.max(0, actor.cooldown - h);
@@ -1917,6 +1979,10 @@ export class EnemySystem {
     }
     if (opts.crit) mul *= 2;
 
+    const hitZone = !opts.splash && !isDot && isHumanoidEnemy(actor.archetypeId) && opts.hitZone && Object.hasOwn(ZONE_DAMAGE, opts.hitZone)
+      ? opts.hitZone : undefined;
+    if (hitZone) mul *= ZONE_DAMAGE[hitZone];
+
     let final = raw * mul;
     let shieldBlocked = false;
 
@@ -1959,9 +2025,16 @@ export class EnemySystem {
     actor.health = Math.max(0, actor.health - hpDamage);
     actor.hitFlash = Math.max(actor.hitFlash, 0.2);
     const killed = actor.health <= 0;
+    if (hitZone && hpDamage > 0) {
+      actor.reaction = { zone: hitZone, age: 0 };
+      if (actor.flightHeight === 0 && (hitZone === 'leftLeg' || hitZone === 'rightLeg')) {
+        actor.stumbleTimer = 0.36;
+      }
+    }
 
     this.emit({
       type: 'enemy:damaged',
+      ...(hitZone && { hitZone }),
       id: actor.id,
       archetypeId: actor.archetypeId,
       damage: hpDamage,
@@ -2007,7 +2080,7 @@ export class EnemySystem {
     if (absorbed > 0) result.absorbed = absorbed;
 
     if (killed) {
-      this.killActor(actor);
+      this.killActor(actor, hitZone);
     } else if (actor.isBoss) {
       this.checkBossPhase(actor);
     } else if (actor.guardBroken && actor.state !== 'stagger') {
@@ -2074,8 +2147,9 @@ export class EnemySystem {
     });
   }
 
-  private killActor(actor: EnemyActor): void {
+  private killActor(actor: EnemyActor, hitZone?: EnemyHitZone): void {
     if (!actor.alive) return;
+    if (!hitZone) actor.reaction = undefined;
     actor.alive = false;
     actor.health = 0;
     actor.state = 'dead';
@@ -2217,7 +2291,8 @@ export class EnemySystem {
     }
 
     const slow = actor.slowTimer > 0 ? actor.slowFactor : 1;
-    const speed = actor.speed * slow;
+    // A missed step slows pursuit but never cancels an attack or replaces a stronger slow.
+    const speed = actor.speed * Math.min(slow, 1 - 0.7 * clamp01(actor.stumbleTimer / 0.24));
     let vx = 0;
     let vz = 0;
     const def = actor.def;
@@ -3471,6 +3546,7 @@ export class EnemySystem {
       poisonDps: 0,
       poisonTick: 0,
       hitFlash: 0,
+      stumbleTimer: 0,
       ringFlash: 0,
       guardActive: def.id === 'shield_robot',
       guardBroken: false,
@@ -3620,6 +3696,7 @@ export class EnemySystem {
       poisonDps: 0,
       poisonTick: 0,
       hitFlash: 0,
+      stumbleTimer: 0,
       ringFlash: 0,
       guardActive: false,
       guardBroken: false,
@@ -3767,6 +3844,76 @@ export class EnemySystem {
   // Visual animation
   // -------------------------------------------------------------------------
 
+  /** Layer a fast impact and a slower catch over this frame's fresh locomotion pose. */
+  private poseImpact(actor: EnemyActor, age: number): void {
+    const { upper, arms, legs, body } = actor.rig;
+    if (!upper) return;
+    const { head, torso } = upper;
+    head.rotation.set(0, 0, 0);
+    torso.rotation.set(0, 0, 0);
+    if (!actor.reaction) return;
+
+    const { zone } = actor.reaction;
+    const side = zone === 'leftArm' || zone === 'leftLeg' ? -1 : 1;
+    const index = side < 0 ? 0 : 1;
+    const t = clamp01(age / REACTION_DURATION);
+    const kick = Math.sin(HALF_PI * clamp01(t * 7)) * (1 - t) ** 2 * 1.35;
+    const catchup = Math.sin(t * Math.PI) * (1 - t);
+    switch (zone) {
+      case 'head':
+        head.rotation.set(0.62 * kick - 0.38 * catchup, 0.34 * kick, -0.16 * kick);
+        torso.rotation.x = 0.26 * catchup;
+        break;
+      case 'torso':
+        torso.rotation.set(0.42 * kick - 0.32 * catchup, -0.2 * kick, 0);
+        head.rotation.x = -0.32 * kick;
+        arms[0].rotation.z -= 0.42 * catchup;
+        arms[1].rotation.z += 0.42 * catchup;
+        break;
+      case 'leftArm':
+      case 'rightArm':
+        arms[index].rotation.z += side * (1.08 * kick + 0.26 * catchup);
+        arms[index].rotation.x -= 0.76 * kick;
+        torso.rotation.y = -side * 0.38 * kick;
+        torso.rotation.z = side * 0.18 * catchup;
+        break;
+      case 'leftLeg':
+      case 'rightLeg':
+        legs[index].rotation.x += 1.12 * kick - 0.56 * catchup;
+        legs[index].rotation.z += side * 0.38 * kick;
+        // Compress the stance around the feet and throw out the opposite arm.
+        body.scale.y -= 0.18 * catchup;
+        torso.rotation.set(-0.46 * catchup, 0, -side * 0.28 * kick);
+        arms[1 - index].rotation.z -= side * 1.3 * catchup;
+        break;
+    }
+  }
+
+  private poseDefeat(actor: EnemyActor, p: number): void {
+    const { root, body, arms, legs } = actor.rig;
+    const zone = actor.reaction!.zone;
+    const side = zone === 'leftArm' || zone === 'leftLeg' ? -1 : 1;
+    const forward = zone === 'leftLeg' || zone === 'rightLeg';
+    const fall = clamp01(p / 0.62);
+    const arc = Math.sin(Math.PI * fall);
+    const landing = Math.sin(Math.PI * clamp01((p - 0.62) / 0.22));
+    const scale = actor.visualScale * Math.max(0.001, 1 - clamp01((p - 0.7) / 0.3) ** 2);
+    // Tip from the feet, bounce once, then fade. Airborne actors drop into the same landing.
+    const lift = (0.23 * fall + 0.34 * arc + 0.09 * landing) * scale;
+    root.position.set(actor.position.x, actor.position.y - actor.flightHeight * fall ** 2 + lift, actor.position.z);
+    root.rotation.set(0, actor.yaw + side * fall * 0.56, 0);
+    root.scale.setScalar(scale);
+    body.position.set(0, 0, 0);
+    body.scale.setScalar(1);
+    body.rotation.set((forward ? -1 : 1) * (HALF_PI * fall ** 1.5 - 0.11 * landing), 0, -side * arc * 0.26);
+    for (let i = 0; i < 2; i++) {
+      const dir = i === 0 ? -1 : 1;
+      arms[i].rotation.set(dir * arc * 0.52, 0, dir * (0.68 * fall + 0.93 * arc));
+      legs[i].rotation.set(-dir * arc * 0.38, 0, dir * 0.24 * fall);
+    }
+    this.poseImpact(actor, actor.deadTimer);
+  }
+
   private updateVisuals(h: number): void {
     const t = this.time;
     for (const actor of this.actors.values()) {
@@ -3809,16 +3956,20 @@ export class EnemySystem {
       if (!actor.alive) {
         // Stylised defeat: pop, spin, shrink, spark, fade.
         const p = clamp01(actor.deadTimer / Math.max(0.05, actor.deadDuration));
-        const hop = Math.sin(Math.min(1, p * 1.5) * Math.PI) * (actor.isBoss ? 1.1 : 0.65);
         root.visible = p < 0.999;
-        root.position.set(actor.position.x, actor.position.y + hop, actor.position.z);
-        root.rotation.set(0, actor.yaw + p * TAU * (actor.isBoss ? 2 : 3), Math.sin(p * Math.PI) * 0.45);
-        const pop = 1 + 0.25 * Math.sin(Math.min(1, p * 2.2) * Math.PI);
-        const shrink = Math.max(0.001, 1 - Math.pow(p, 1.7));
-        root.scale.setScalar(actor.visualScale * pop * shrink);
-        body.position.set(0, 0, 0);
-        body.rotation.set(p * 0.6, p * TAU, 0);
-        body.scale.setScalar(1);
+        if (actor.reaction) {
+          this.poseDefeat(actor, p);
+        } else {
+          const hop = Math.sin(Math.min(1, p * 1.5) * Math.PI) * (actor.isBoss ? 1.1 : 0.65);
+          root.position.set(actor.position.x, actor.position.y + hop, actor.position.z);
+          root.rotation.set(0, actor.yaw + p * TAU * (actor.isBoss ? 2 : 3), Math.sin(p * Math.PI) * 0.45);
+          const pop = 1 + 0.25 * Math.sin(Math.min(1, p * 2.2) * Math.PI);
+          const shrink = Math.max(0.001, 1 - Math.pow(p, 1.7));
+          root.scale.setScalar(actor.visualScale * pop * shrink);
+          body.position.set(0, 0, 0);
+          body.rotation.set(p * 0.6, p * TAU, 0);
+          body.scale.setScalar(1);
+        }
         const opacity = 1 - clamp01((p - 0.55) / 0.45);
         for (const mat of actor.matSet.all) mat.opacity = opacity;
         const gi = GLOW_BASE * (2.2 + 2 * Math.sin(p * 26 + actor.phaseOffset));
@@ -3898,7 +4049,7 @@ export class EnemySystem {
         else if (actor.state === 'attack' && actor.attackKind === 'slam') {
           angle += 0.25 * Math.sin(Math.min(1, atkP * 2.4) * Math.PI);
         }
-        rig.legs[i].rotation.x = angle;
+        rig.legs[i].rotation.set(actor.flightHeight > 0 ? 0 : angle, 0, 0);
       }
 
       // Arms.
@@ -3917,8 +4068,9 @@ export class EnemySystem {
         } else if (actor.state === 'stagger') {
           angle += 0.75;
         }
-        rig.arms[i].rotation.x = angle;
+        rig.arms[i].rotation.set(actor.flightHeight > 0 ? 0 : angle, 0, 0);
       }
+      if (rig.upper) this.poseImpact(actor, actor.reaction?.age ?? 0);
 
       // Spinners (rotors / wheels).
       for (const sp of rig.spinners) {

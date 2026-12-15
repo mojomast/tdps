@@ -52,6 +52,7 @@ import {
   type EnemyPort,
   type EnemyTarget,
 } from '../src/operation/combat';
+import { firstZoneHit, type HitZoneSphere } from '../src/operation/HitZones';
 import {
   DEFAULT_SANDBOX_SETTINGS,
   DEFAULT_WAVE_UPGRADE_STATS,
@@ -1028,6 +1029,77 @@ function advance(
     remaining -= d;
   }
 }
+
+describe('Combat — hit zones', () => {
+  it('uses the nearest entry in world units, with inclusive distance and stable ties', () => {
+    const zones: HitZoneSphere[] = [
+      { zone: 'torso', center: { x: 0, y: 0, z: -5 }, radius: 0.5 },
+      { zone: 'head', center: { x: 0, y: 0, z: -6 }, radius: 2 },
+      { zone: 'rightArm', center: { x: 1, y: 0, z: -4 }, radius: 1 },
+    ];
+    expect(firstZoneHit(ORIGIN, { x: 0, y: 0, z: -3 }, zones, 4)).toEqual({ zone: 'head', distance: 4 });
+    expect(firstZoneHit(ORIGIN, AIM_NEG_Z, zones, 3.99)).toBeNull();
+    expect(firstZoneHit(ORIGIN, { x: 0, y: 0, z: 1 }, zones, 10)).toBeNull();
+    expect(firstZoneHit(zones[0].center, AIM_NEG_Z, zones, 0)).toEqual({ zone: 'torso', distance: 0 });
+  });
+
+  it.each(['semi', 'beam', 'continuous'] as const)('reports the actual contact for %s rays', (fireMode) => {
+    const h = makeCombat(makeRuntime('pulse', { fireMode, fireInterval: 0.1 }));
+    const enemies = new FakeEnemies();
+    enemies.add('gap', { x: 0, y: 0, z: -2 }).hitZones = [
+      { zone: 'torso', center: { x: 0, y: 1, z: -2 }, radius: 0.3 },
+    ];
+    enemies.add('offset', { x: 1, y: 0, z: -5 }).hitZones = [
+      { zone: 'leftArm', center: { x: 0, y: 0, z: -5 }, radius: 0.25 },
+    ];
+    doStep(h.combat, enemies, { firePressed: true, fireHeld: true }, 0.1);
+    const point = { x: 0, y: 0, z: -4.75 };
+    expect(enemies.calls).toMatchObject([{ id: 'offset', opts: { point, hitZone: 'leftArm' } }]);
+    expect(h.vfx.find((v) => v.type === 'impact')).toMatchObject({ position: point });
+  });
+
+  it('sweeps projectiles through one zone per target, ignoring later zones of pierced targets', () => {
+    const h = makeCombat(makeRuntime('pulse', { projectileSpeed: 60, pierce: 1 }));
+    const enemies = new FakeEnemies();
+    enemies.add('far', { x: 0, y: 0, z: -10 }).hitZones = [
+      { zone: 'rightLeg', center: { x: 0, y: 0, z: -10 }, radius: 0.1 },
+    ];
+    enemies.add('near', { x: 0, y: 0, z: -5 }).hitZones = [
+      { zone: 'torso', center: { x: 0, y: 0, z: -5 }, radius: 0.4 },
+      { zone: 'leftLeg', center: { x: 0, y: 0, z: -4.5 }, radius: 0.1 },
+    ];
+    pressShot(h.combat, enemies, 0.01);
+    expect(enemies.calls).toHaveLength(0);
+    advance(h.combat, enemies, 0.3);
+    expect(enemies.calls.map((c) => c.opts?.hitZone)).toEqual(['leftLeg', 'rightLeg']);
+  });
+
+  it('resolves each ricochet contact independently', () => {
+    const h = makeCombat(makeRuntime('pulse', {}, { special: 'ricochet' }));
+    const enemies = new FakeEnemies();
+    enemies.add('primary', { x: 0, y: 0, z: -5 }).hitZones = [
+      { zone: 'torso', center: { x: 0, y: 0, z: -5 }, radius: 0.5 },
+    ];
+    enemies.add('nearby', { x: 2, y: 0, z: -5 }).hitZones = [
+      { zone: 'head', center: { x: 2, y: 1, z: -5 }, radius: 0.2 },
+      { zone: 'rightArm', center: { x: 1, y: 0, z: -4.5 }, radius: 0.25 },
+    ];
+    pressShot(h.combat, enemies);
+    expect(enemies.calls.map((c) => c.opts?.hitZone)).toEqual(['torso', 'rightArm']);
+  });
+
+  it('keeps splash unzoned and retains the legacy sphere for targets without zones', () => {
+    const h = makeCombat(makeRuntime('pulse', { splashRadius: 3, splashDamage: 5 }));
+    const enemies = new FakeEnemies();
+    enemies.add('primary', { x: 0, y: 0, z: -5 });
+    enemies.add('nearby', { x: 1, y: 0, z: -5 }).hitZones = [
+      { zone: 'head', center: { x: 1, y: 1, z: -5 }, radius: 0.2 },
+    ];
+    pressShot(h.combat, enemies);
+    expect(enemies.calls.map((c) => c.opts?.splash)).toEqual([false, true]);
+    for (const call of enemies.calls) expect(call.opts).not.toHaveProperty('hitZone');
+  });
+});
 
 describe('Combat — special rule resolution', () => {
   const CATALOG_SPECIALS = [
