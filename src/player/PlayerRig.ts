@@ -34,7 +34,7 @@
  * Owner: rig agent (src/player/**, src/animation/**).
  */
 import * as THREE from 'three';
-import type { BoardState, PlayerState, Quat, Vec3 } from '../contracts';
+import type { BoardState, PhysicsQuery, PlayerState, Quat, Vec3 } from '../contracts';
 import { TrickAnimator, type RigPose } from '../animation/TrickAnimator';
 import type { ActiveRagdollDebug } from '../animation/activeRagdoll';
 import { BoardModel } from './BoardModel';
@@ -75,12 +75,12 @@ export class PlayerRig {
   private firstPerson = true;
   private disposed = false;
 
-  constructor() {
+  constructor(world?: PhysicsQuery) {
     this.group.name = 'playerRig';
     this.colors = { ...DEFAULT_PLAYER_COLORS };
     this.materials = new PlayerMaterials(this.colors);
     this.board = new BoardModel(this.materials);
-    this.rider = new RiderBody();
+    this.rider = new RiderBody(world);
     this.group.add(this.board.group);
     this.group.add(this.rider.root);
   }

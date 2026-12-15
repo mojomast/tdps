@@ -11,7 +11,49 @@ import {
   deckTopSurfaceY,
   type RigDebugState,
 } from '../src/player';
-import type { BoardState, PlayerState, Quat, Vec3 } from '../src/contracts';
+import type { BoardState, PhysicsQuery, PlayerState, Quat, Vec3 } from '../src/contracts';
+
+it.each([0, 0.38, -0.55])('keeps the rendered wipeout clear of an elevated surface, grade %s', slope => {
+  const normal = new THREE.Vector3(-slope, 1, 0).normalize();
+  const ground = 6;
+  const wall = 0.46;
+  const world: PhysicsQuery = {
+    overlapSphere: () => false, castSphere: () => null,
+    raycast(origin, direction, limit) {
+      if (slope === 0 && direction.x > 0) {
+        const d = (wall - origin.x) / direction.x;
+        if (d >= 0 && d <= limit) return { point: { ...origin, x: wall }, normal: { x: -1, y: 0, z: 0 }, distance: d, colliderId: 'wall', surface: 'concrete' };
+      }
+      const distance = origin.y - ground - origin.x * slope;
+      if (direction.y !== -1 || distance < 0 || distance > limit) return null;
+      return { point: { ...origin, y: origin.y - distance }, normal, distance, colliderId: 'ramp', surface: 'concrete' };
+    },
+  };
+  const rig = new PlayerRig(world);
+  rig.setFirstPerson(false);
+  const player = makePlayer({ mode: 'bail', grounded: false, position: { x: 0, y: ground, z: 0 }, velocity: { x: 0, y: 0, z: -8 } });
+  const board = makeBoard(player, { separated: true });
+  const point = new THREE.Vector3();
+  for (let frame = 0; frame < 30; frame++) {
+    rig.update(1 / 30, player, board);
+    const root = rig.group.getObjectByName('riderRoot')!;
+    root.updateMatrixWorld(true);
+    let lowest = Infinity, furthest = -Infinity;
+    root.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const vertices = o.geometry.attributes.position;
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(o.matrixWorld);
+        lowest = Math.min(lowest, point.y - ground - slope * point.x);
+        furthest = Math.max(furthest, point.x);
+      }
+    });
+    expect(lowest).toBeGreaterThanOrEqual(0);
+    if (slope === 0) expect(furthest).toBeLessThanOrEqual(wall);
+    if (frame > 24) expect(lowest).toBeLessThan(0.03);
+  }
+  rig.dispose();
+});
 import { BOARD } from '../src/config/tuning';
 
 // ---------------------------------------------------------------------------
@@ -772,7 +814,12 @@ describe('PlayerRig update — authoritative board transform & states', () => {
     });
     dbg = bailRig.getDebugState();
     expect(dbg.pose.bail).toBeGreaterThan(0.9);
-    expect(dbg.rider.rootPosition.y).toBeLessThan(-0.2);
+    const body = bailRig.group.getObjectByName('riderRoot')!;
+    body.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(body, true);
+    expect(bounds.min.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.min.y).toBeLessThan(0.03);
+    expect(bounds.max.y).toBeLessThan(1.25);
     // Board continues independently from the rider/player.
     expect(Math.hypot(dbg.boardPosition.x - dbg.rider.rootPosition.x, dbg.boardPosition.z - dbg.rider.rootPosition.z)).toBeGreaterThan(1.5);
     expectRigFinite(bailRig);

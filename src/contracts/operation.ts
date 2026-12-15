@@ -481,6 +481,7 @@ export interface EnemyArchetypeDef {
 export type EnemyAiState = 'spawn' | 'idle' | 'chase' | 'attack' | 'telegraph' | 'stagger' | 'dead';
 
 export interface EnemySnapshot {
+  build?: { width: number; height: number; hipY: number };
   id: string;
   archetypeId: EnemyArchetypeId;
   name: string;

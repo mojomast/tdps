@@ -19,6 +19,17 @@ export function bodyZones(enemy: EnemySnapshot): HitZoneSphere[] | undefined {
   const add = (zone: HitZone, offset: number, height: number, radius: number) => {
     zones.push({ zone, center: { x: x + offset * c, y: y + height, z: z - offset * s }, radius });
   };
+  if (enemy.build) {
+    const { width: w, height: h, hipY } = enemy.build;
+    add('head', 0, hipY + 0.81 * h, 0.196 * h);
+    add('torso', 0, hipY + 0.43 * h, 0.205 * w);
+    add('torso', 0, hipY + 0.13 * h, 0.2 * w);
+    for (const side of [-1, 1]) {
+      for (const d of [0.51, 0.31, 0.11]) add(side < 0 ? 'leftArm' : 'rightArm', side * 0.28 * w, hipY + d * h, 0.132 * w);
+      for (const d of [0.12, 0.35, 0.58, 0.79]) add(side < 0 ? 'leftLeg' : 'rightLeg', side * 0.118 * w, hipY - d * h, 0.145 * w);
+    }
+    return zones;
+  }
   add('head', 0, head, 0.264);
   add('torso', 0, head - 0.51, 0.314);
   add('torso', 0, head - 0.84, 0.266);

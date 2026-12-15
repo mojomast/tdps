@@ -2490,6 +2490,7 @@ export class SkateController {
         ny = pr.groundY;
         if (vy < 0) vy = -vy > 2.5 ? -vy * LOCAL.bailRiderRestitution : 0;
         // Ground skid friction.
+        c.groundNormal.x = pr.nx; c.groundNormal.y = pr.ny; c.groundNormal.z = pr.nz;
         const dec = MOVEMENT.bailSkid * dt;
         const h = Math.hypot(vx, vz);
         if (h <= dec) { vx = 0; vz = 0; } else { const s = (h - dec) / h; vx *= s; vz *= s; }

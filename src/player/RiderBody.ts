@@ -16,7 +16,8 @@
  * tops out at 1.743. Owner: rig agent.
  */
 import * as THREE from 'three';
-import type { BoardState, PlayerState } from '../contracts';
+import type { BoardState, PhysicsQuery, PlayerState } from '../contracts';
+import { BailContact } from './BailContact';
 import { clamp, clamp01, lerp } from '../core/math';
 import { createIKResult, solveTwoBoneIK, type Vec3Like } from '../animation/limbs';
 import { InertialLag3D, Spring1D, inertialOffset } from '../animation/secondaryMotion';
@@ -188,7 +189,10 @@ export class RiderBody {
   private readonly dbgReachLegs: [number, number] = [0, 0];
   private readonly dbgReachArms: [number, number] = [0, 0];
 
-  constructor() {
+  private readonly contact: BailContact;
+
+  constructor(world?: PhysicsQuery) {
+    this.contact = new BailContact(world);
     this.root.name = 'riderRoot';
     this.torsoGroup.name = 'torsoGroup';
     this.torsoGroup.rotation.order = 'YXZ';
@@ -427,7 +431,7 @@ export class RiderBody {
     // driven by the bail's velocity, height, bounce and damped ground friction.
     const ragInput = this._ragdollInput;
     ragInput.bail = bail;
-    ragInput.height = py;
+    ragInput.height = bail > 0 ? this.contact.height(pp, player.groundNormal) : 0;
     ragInput.velocity.x = velX;
     ragInput.velocity.y = velY;
     ragInput.velocity.z = velZ;
@@ -451,13 +455,15 @@ export class RiderBody {
 
     // --- Root (fall / skew) -------------------------------------------------------------
     const bailSide = -s;
-    const rootDrop = bail * 0.3 - ragBounce * 0.05 * bail;
+    const settle = bail * THREE.MathUtils.smoothstep(pose.bailTime, 0.1, 0.63);
+    const fallSide = Math.sign(ragRoll) || bailSide;
+    const rootDrop = bail * (0.19 - ragBounce * 0.22);
     const lateralBail = bailSide * 0.07 * bail;
     const fwdBail = 0.03 * bail;
     this._offsetFlat.set(lateralBail, -rootDrop, fwdBail);
 
-    const rootRoll = carve * 0.155 * (1 - air * 0.6) + bail * (ragRoll + bailSide * 0.06);
-    const rootPitch = -bail * ragPitch;
+    const rootRoll = carve * 0.155 * (1 - air * 0.6) + bail * lerp(ragRoll, fallSide * 1.48, settle);
+    const rootPitch = -bail * lerp(ragPitch, 0.36, settle);
     const rootYawOffset = bail * ragYaw;
     this._flatQuat.setFromAxisAngle(UP, yaw);
     this._rootPos.copy(this._offsetFlat).applyQuaternion(this._flatQuat);
@@ -466,6 +472,15 @@ export class RiderBody {
     this._rootPos.z += pz;
     this._euler.set(rootPitch, yaw + rootYawOffset, rootRoll, 'YXZ');
     this._rootQuat.setFromEuler(this._euler);
+    if (bail > 0) {
+      // Rotate about the hips instead of swinging the whole rider around the feet.
+      this._v1.set(0, 0.58, 0).applyQuaternion(this._rootQuat);
+      this._rootPos.x -= this._v1.x * bail;
+      this._rootPos.z -= this._v1.z * bail;
+      this._qA.setFromUnitVectors(UP, this.contact.normal);
+      this._qB.identity().slerp(this._qA, settle);
+      this._rootQuat.premultiply(this._qB);
+    }
     this.root.position.copy(this._rootPos);
     this.root.quaternion.copy(this._rootQuat);
 
@@ -706,7 +721,8 @@ export class RiderBody {
       if (bail > 0.001) {
         this._v4.copy(this._hips[i]);
         this._v4.x += -s * 0.06 + side * 0.05;
-        this._v4.y -= 0.42;
+        this._v4.y -= 0.42 + (isFront ? 0.02 : 0.16) * settle;
+        this._v4.x -= side * 0.07 * settle;
         this._v4.z += (isFront ? -0.16 : 0.18) + (isFront ? -1 : 1) * 0.05 * clamp(ragLegFlop, 0, 1.4);
         this._v3.lerp(this._v4, bail);
         const byaw = baseYaw + (isFront ? 0.45 : -0.3) * s;
@@ -727,6 +743,7 @@ export class RiderBody {
       const poleY = 0.12;
       const poleZ = tpPoleZ * (1 - fp) + fpPoleZ * fp;
       this._v4.set(poleX, poleY, poleZ);
+      if (settle) this._v4.lerp(this._v5.set(0.12 * side, 0, -1), settle);
 
       const ik = solveTwoBoneIK(this._hips[i], this._v3, this._v4, upperLeg, lowerLeg, this._ikLeg[i]);
 
@@ -892,6 +909,12 @@ export class RiderBody {
         this._v4.x += side * (0.4 + 0.05 * flop);
         this._v4.y -= 0.34 - 0.03 * flop;
         this._v4.z += -0.1;
+        if (side === -fallSide) {
+          // The lower arm braces before folding forward under the shoulder.
+          this._v4.x -= side * 0.39 * settle;
+          this._v4.y += 0.26 * settle;
+          this._v4.z -= 0.35 * settle;
+        }
         this._v3.lerp(this._v4, bail);
         pxE = lerp(pxE, side * (0.9 + 0.1 * flop), bail);
         pyE = lerp(pyE, 0.02 * flop, bail);
@@ -935,6 +958,7 @@ export class RiderBody {
       this.dbgWrists[i].set(ik.end.x, ik.end.y, ik.end.z);
       this.dbgReachArms[i] = ik.targetDistance - ik.reach;
     }
+    if (bail > 0) this.contact.resolve(this.root, pp, ragInput.height, settle);
   }
 
   getDebug(): RiderDebug {

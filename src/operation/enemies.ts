@@ -18,6 +18,7 @@
  * invincibility; `ctx.timeScale` scales simulation speed.
  */
 import * as THREE from 'three';
+import { makePerson, wardrobeSize } from '../hunted/Wardrobe';
 import type {
   ArenaDefinition,
   BossDefinition,
@@ -612,6 +613,7 @@ interface SpinRef {
 }
 
 interface ModelRig {
+  person?: ReturnType<typeof makePerson>;
   root: THREE.Group;
   body: THREE.Group;
   upper?: { torso: THREE.Group; head: THREE.Group };
@@ -644,6 +646,62 @@ function newRig(): ModelRig {
 }
 
 const HALF_PI = Math.PI / 2;
+
+function buildStreetRig(def: EnemyArchetypeDef, mats: MatSet, serial: number): ModelRig {
+  const rig = newRig();
+  const person = makePerson((serial * 5) % wardrobeSize);
+  rig.person = person;
+  rig.body.name = 'streetBody';
+  const { root, hips, torso, head, limbs, material } = person;
+  const flying = def.id === 'jetpack';
+  const riding = def.id === 'rival_skater';
+  const skating = def.id === 'rollerblade';
+  const base = riding ? 0.18 : skating ? 0.09 : 0;
+  root.traverse(o => {
+    if (o instanceof THREE.Mesh) o.geometry.rotateY(Math.PI);
+  });
+  root.scale.y *= (def.height - base) / 1.94;
+  root.scale.x *= 1.16;
+  hips.position.y = flying ? -0.37 : 0.9;
+  root.position.y = base;
+  rig.body.add(root);
+  rig.upper = { torso, head };
+  head.name = 'head';
+  torso.name = 'torso';
+  material.emissive.copy(mats.glow.emissive).multiplyScalar(0.08);
+  mats.all.push(material);
+  mats.glows.push(material);
+  // The pursuit rig looks along +Z, while Operation uses -Z. Keep the
+  // animation's left/right labels in Operation coordinates after turning it.
+  for (const { sign, arm, leg, shin } of [...limbs].reverse()) {
+    arm.position.x *= -1;
+    leg.position.x *= -1;
+    arm.name = sign > 0 ? 'leftArm' : 'rightArm';
+    leg.name = sign > 0 ? 'leftLeg' : 'rightLeg';
+    rig.arms.push(arm);
+    rig.legs.push(leg);
+    if (skating) {
+      for (const z of [-0.075, 0.16]) {
+        const wheel = addPart(shin, 'cyl', mats.glow, 0, -0.516, -z, 0.14, 0.08, 0.14, { rz: HALF_PI });
+        rig.spinners.push({ obj: wheel, axis: 'x', speed: 0.07 });
+      }
+    }
+    if (flying) {
+      addPart(torso, 'cyl', mats.dark, sign * 0.16, 0.34, 0.21, 0.21, 0.61, 0.21);
+      rig.flames.push(addPart(torso, 'cone', mats.glow, sign * 0.16, -0.12, 0.21, 0.17, 0.32, 0.17, { rx: Math.PI }));
+    }
+  }
+  if (riding) {
+    addPart(rig.body, 'box', mats.accent, 0, 0.15, 0, 0.52, 0.06, 1.06);
+    for (const z of [-0.36, 0.36]) {
+      const wheel = addPart(rig.body, 'cyl', mats.dark, 0, 0.07, z, 0.15, 0.42, 0.15, { rz: HALF_PI });
+      rig.spinners.push({ obj: wheel, axis: 'x', speed: 0.08 });
+    }
+  }
+  // Role-coloured armband keeps enemy classes readable across outfits.
+  addPart(rig.arms[0], 'cyl', mats.glow, 0, -0.155, 0, 0.18, 0.062, 0.18);
+  return rig;
+}
 
 // Keep mesh coordinates in model space; rotate the whole outfit at the hips
 // and the head (including hats/visors) independently at the neck.
@@ -3414,7 +3472,7 @@ export class EnemySystem {
     const height = def.height * scale;
     const maxHealth = Math.max(1, num(opts.healthOverride, def.health));
     const matSet = createMatSet(def.colors);
-    const rig = buildEnemyRig(def.silhouette, matSet);
+    const rig = isHumanoidEnemy(def.id) ? buildStreetRig(def, matSet, serial) : buildEnemyRig(def.silhouette, matSet);
     const emissiveHex = hexToNumber(def.colors.emissive);
     const ring = this.baseActorVisual(rig, matSet, false, radius, height, emissiveHex);
     this.group.add(rig.root);
@@ -3744,6 +3802,9 @@ export class EnemySystem {
   private removeActor(actor: EnemyActor): void {
     this.actors.delete(actor.id);
     actor.rig.root.removeFromParent();
+    actor.rig.person?.root.traverse(o => {
+      if (o instanceof THREE.Mesh && o.material === actor.rig.person?.material) o.geometry.dispose();
+    });
     actor.ringGroup.removeFromParent();
     for (const mat of actor.matSet.all) mat.dispose();
     actor.ringMat.dispose();
@@ -3782,6 +3843,12 @@ export class EnemySystem {
       snap.bossId = actor.bossId;
       snap.bossPhase = actor.phaseIndex + 1;
     }
+    const person = actor.rig.person;
+    if (person) snap.build = {
+      width: person.root.scale.x * actor.visualScale,
+      height: person.root.scale.y * actor.visualScale,
+      hipY: (person.root.position.y + person.hips.position.y * person.root.scale.y) * actor.visualScale,
+    };
     if (actor.archetypeId === 'shield_robot') {
       snap.shield = actor.guardActive ? 1 : 0;
     } else if (actor.isBoss && actor.shieldPoints > 0) {
@@ -4069,6 +4136,16 @@ export class EnemySystem {
           angle += 0.75;
         }
         rig.arms[i].rotation.set(actor.flightHeight > 0 ? 0 : angle, 0, 0);
+      }
+      if (rig.person) {
+        for (const limb of rig.person.limbs) {
+          const riding = actor.archetypeId === 'rival_skater';
+          const bend = riding ? 0.32 : actor.flightHeight ? 0.56 : 0.08 + Math.max(0, -limb.leg.rotation.x) * 0.95;
+          limb.shin.rotation.x = -bend;
+          limb.leg.rotation.x = riding ? 0.16 : limb.leg.rotation.x + bend * 0.45;
+          limb.arm.rotation.x += 0.16 - limb.leg.rotation.x * 1.1;
+          limb.arm.rotation.z = -limb.sign * 0.12;
+        }
       }
       if (rig.upper) this.poseImpact(actor, actor.reaction?.age ?? 0);
 

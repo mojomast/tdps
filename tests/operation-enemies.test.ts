@@ -408,7 +408,8 @@ describe('EnemySystem — lifecycle, spawning and arena bounds', () => {
     }
 
     // Procedural 3D models exist for every spawned enemy.
-    expect(countActorMeshes(h.sys)).toBeGreaterThanOrEqual(4 * 11);
+    expect(countActorMeshes(h.sys)).toBeGreaterThanOrEqual(snaps.length * 6);
+    expect(h.sys.group.getObjectByName('streetBody')?.getObjectByName('head')).toBeDefined();
     expect(h.sys.group.children.length).toBeGreaterThan(2);
 
     // Boss spawning.
@@ -747,11 +748,12 @@ describe('EnemySystem — localized impacts', () => {
       expect(sign * joint.position.x).toBeGreaterThan(0);
       expect(sign * joint.rotation.z).toBeGreaterThan(0.25);
       const opposite = (sign < 0 ? 'right' : 'left') + hitZone.replace(/^(left|right)/, '');
-      expect(h.sys.group.getObjectByName(opposite)!.rotation.z).toBe(0);
+      expect(Math.abs(h.sys.group.getObjectByName(opposite)!.rotation.z)).toBeLessThan(0.15);
     }
     h.run(0.4);
-    expect(joint.rotation.z).toBe(0);
-    expect(Math.abs(joint.rotation.x)).toBeLessThan(0.06);
+    // Recovery returns to the character's own running, skating or flying pose.
+    expect(Math.abs(joint.rotation.z)).toBeLessThan(0.15);
+    expect(Math.abs(joint.rotation.x)).toBeLessThan(0.35);
     h.sys.dispose();
   });
 
@@ -795,7 +797,7 @@ describe('EnemySystem — localized impacts', () => {
   it('tips over on a finishing impact and cleans up on the normal defeat timeline', () => {
     const h = makeHarness();
     const enemy = h.sys.spawnEnemy('goon', spawn);
-    const body = h.sys.group.getObjectByName('leftLeg')!.parent!;
+    const body = h.sys.group.getObjectByName('streetBody')!;
     expect(h.sys.takeDamage(enemy.id, 25, { hitZone: 'head' })?.killed).toBe(true);
     h.run(0.5);
     expect(body.rotation.x).toBeGreaterThan(1.3);

@@ -253,7 +253,7 @@ export class Game {
     // --- Player & input ---------------------------------------------------
     this.controller = new SkateController({ physics: this.physics, events: this.events });
     this.controller.setGrinds(this.world.grinds);
-    this.rig = new PlayerRig();
+    this.rig = new PlayerRig(this.physics);
     this.scene.add(this.rig.group);
     this.cameraRig = new FirstPersonCamera(this.settings, this.physics);
     // Third-person mode shares the first-person PerspectiveCamera so switching

@@ -6,6 +6,8 @@ the earlier procedural hoodie skater in `src/player/RiderBody.ts`.
 
 ## What is here
 
+Human opponents in Hunted and Operation Kickflip share a lower-detail version of the rider. `CrowdMesh.ts` reads `crowd.json` and `textures/crowd.webp`; `src/hunted/Wardrobe.ts` shapes the heads, dresses the actors and combines pieces by joint. To regenerate these two assets after changing Terry, run `node --experimental-strip-types scripts/terry/crowd.mjs` and `python scripts/terry/crowd_atlas.py` (Pillow) from the repository root.
+
 | File | Purpose |
 |---|---|
 | `terryGeometry.ts` | **Generated.** 15 part meshes as base64 typed arrays + material keys, in game rider-relative space (`+X` rider right, `+Y` up, `-Z` forward, metres). |
