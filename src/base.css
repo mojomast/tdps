@@ -1,0 +1,52 @@
+/* Orchestrator-owned base layout: canvas fills the viewport, UI overlays on top. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #14110f;
+  color: #f4ead8;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  outline: none;
+  background: #1d2f38;
+  touch-action: none;
+}
+
+#ui-root {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.gt-ui button,
+.gt-ui a,
+.gt-ui input,
+.gt-ui select,
+.gt-ui [tabindex] {
+  pointer-events: auto;
+}
+
+::selection {
+  background: #f2b33d;
+  color: #191514;
+}

@@ -1,0 +1,95 @@
+/* Orchestrator integration styles layered after the UI module stylesheet. */
+
+/* Pause menu — fast travel strip */
+.gt-ui .pause-travel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  margin: 0.7em 0 0.55em;
+  pointer-events: auto;
+}
+
+.gt-ui .pause-travel__label {
+  font-family: var(--font-mono);
+  font-size: 0.66em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-lo);
+  opacity: 0.82;
+}
+
+.gt-ui .pause-travel__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38em;
+}
+
+.gt-ui .pause-travel__btn {
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 0.78em;
+  line-height: 1;
+  letter-spacing: 0.045em;
+  padding: 0.5em 0.62em 0.42em;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
+}
+
+.gt-ui .pause-travel__btn:hover:not(:disabled),
+.gt-ui .pause-travel__btn:focus-visible {
+  background: var(--marigold-hi);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+  outline: none;
+}
+
+.gt-ui .pause-travel__btn[aria-current='true'] {
+  background: var(--teal);
+  color: var(--paper-hi);
+}
+
+.gt-ui .pause-travel__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+/* HUD hint — slightly larger for readability over bright ground */
+.gt-ui .hud-hint {
+  font-size: 0.72em;
+  max-width: 78vw;
+  text-overflow: ellipsis;
+}
+
+/* Tutorial HUD — skip control */
+.gt-ui .hud-tutorial__skip {
+  pointer-events: auto;
+  cursor: pointer;
+  align-self: flex-start;
+  margin-top: 0.45em;
+  padding: 0.3em 0.7em 0.26em;
+  font-family: var(--font-mono);
+  font-size: 0.64em;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: inherit;
+  background: transparent;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.78;
+}
+
+.gt-ui .hud-tutorial__skip:hover,
+.gt-ui .hud-tutorial__skip:focus-visible {
+  opacity: 1;
+  background: var(--marigold-hi);
+  color: var(--ink);
+  border-color: var(--ink);
+  outline: none;
+}
