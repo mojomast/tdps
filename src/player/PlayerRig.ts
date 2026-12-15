@@ -38,7 +38,7 @@ import type { BoardState, PlayerState, Quat, Vec3 } from '../contracts';
 import { TrickAnimator, type RigPose } from '../animation/TrickAnimator';
 import type { ActiveRagdollDebug } from '../animation/activeRagdoll';
 import { BoardModel } from './BoardModel';
-import { RiderBody, type RiderDebug } from './RiderBody';
+import { RiderBody, type CarryPose, type RiderDebug } from './RiderBody';
 import { PlayerMaterials } from './PlayerMaterials';
 import { DEFAULT_PLAYER_COLORS, resolveColors, type PlayerColors, type ResolvedPlayerColors } from './colors';
 
@@ -148,12 +148,12 @@ export class PlayerRig {
    * Consumes simulation snapshots only (never mutates player/board).
    * `alpha` is accepted for API symmetry; snapshots are already interpolated.
    */
-  update(dt: number, player: Readonly<PlayerState>, board: Readonly<BoardState>, alpha?: number): void {
+  update(dt: number, player: Readonly<PlayerState>, board: Readonly<BoardState>, alpha?: number, carry?: CarryPose): void {
     if (this.disposed) return;
     void alpha;
     const pose = this.animator.update(dt, player, board);
     this.board.update(dt, player, board, pose);
-    this.rider.update(dt, player, board, pose);
+    this.rider.update(dt, player, board, pose, carry);
   }
 
   /** Snapshot for tests and debug tooling (allocates; do not call per frame). */

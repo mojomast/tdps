@@ -4,6 +4,7 @@ import { h, setText } from '../ui/dom';
 import { BLAST_ANGLE, BLAST_RANGE, FLAME_RADIUS, PULSE_RADIUS, RECHARGE, RUN_SECONDS, type Pursuit } from './Pursuit';
 import { makeRunner, wardrobeSize } from './Wardrobe';
 import './hunted.css';
+import { CarryView } from './CarryView';
 
 function item(label: string, symbol: string) {
   const key = h('kbd'), stock = h('b');
@@ -16,6 +17,8 @@ function item(label: string, symbol: string) {
 }
 
 export class HuntView {
+  readonly carry: CarryView;
+  private readonly reticle = h('div', { class: 'hunt-reticle' });
   private readonly group = new THREE.Group();
   private readonly runners: ReturnType<typeof makeRunner>[];
   private readonly looks: number[];
@@ -37,10 +40,12 @@ export class HuntView {
   private readonly intro = h('div', { class: 'hunt-intro' },
     h('strong', { text: 'HUNTED' }),
     h('p', { text: 'Evade plainclothes CIA agents for 60 seconds. Three grabs and Terry is caught.' }),
-    h('p', { text: 'Blast ahead, leave a fire patch or pulse all around. Land flips and grabs to restock.' }),
+    h('p', { text: 'Aim with the camera. Hold right click for a throw preview, release to toss. Land flips and grabs to restock.' }),
     h('b', { text: 'Push off to start  ·  W / Left stick' }));
 
   constructor(private readonly run: Pursuit, scene: THREE.Scene, ui: HTMLElement) {
+    this.carry = new CarryView(run);
+    this.group.add(this.carry.group);
     const start = Math.floor(Math.random() * wardrobeSize);
     const cast = Array.from({ length: wardrobeSize }, (_, i) => makeRunner(i + start));
     this.runners = cast.slice(0, run.agents.length);
@@ -63,7 +68,7 @@ export class HuntView {
       h('div', { class: 'hunt-clock' }, 'CIA PURSUIT', this.clock, this.health), this.alert,
       h('div', { class: 'hunt-scope' }, h('div', { class: 'hunt-radar' }, ...this.dots),
         h('div', { class: 'hunt-meter' }, this.defense, h('div', {}, this.fill))),
-      h('div', { class: 'hunt-items' }, this.shotgun.row, this.molotov.row), this.intro);
+      h('div', { class: 'hunt-items' }, this.shotgun.row, this.molotov.row), this.reticle, this.intro);
     ui.querySelector('.gt-hud-layer')!.append(this.hud);
     ui.classList.add('is-hunted');
   }
@@ -116,8 +121,11 @@ export class HuntView {
       this.ring.scale.setScalar(PULSE_RADIUS * Math.sqrt(run.pulseAge / 0.45));
       this.ring.material.opacity = 1 - run.pulseAge / 0.45;
     }
-    this.shotgun.update(gamepad ? 'L3' : 'T', run.shots, !!run.blast);
-    this.molotov.update(gamepad ? 'Back' : 'V', run.cocktails, !!run.flames);
+    this.carry.update();
+    this.reticle.hidden = !!run.flight || player.mode === 'bail';
+    this.reticle.classList.toggle('aiming', run.aiming);
+    this.shotgun.update(gamepad ? 'L3' : 'LMB / T', run.shots, !!run.blast || !!run.flight || run.aiming);
+    this.molotov.update(gamepad ? 'Back' : 'RMB / V', run.cocktails, !!run.flames || !!run.flight);
     this.blast.visible = !!run.blast;
     if (run.blast) {
       const { origin, yaw, age } = run.blast;
@@ -143,7 +151,7 @@ export class HuntView {
       }
       this.sparks.instanceMatrix.needsUpdate = true;
     }
-    this.intro.hidden = run.started;
+    this.intro.hidden = run.started || run.aiming;
     setText(this.clock, `${Math.ceil(RUN_SECONDS - run.time)}s`);
     setText(this.health, '◆'.repeat(run.lives) + '◇'.repeat(3 - run.lives));
     setText(this.alert, run.grace > 1.25 ? 'GRABBED  −1' : warning ? (run.cooldown ? 'JUMP!' : 'PULSE NOW!') : '');
@@ -153,6 +161,7 @@ export class HuntView {
   }
 
   dispose() {
+    this.carry.dispose();
     this.group.removeFromParent();
     this.sparks.dispose();
     const geometries = new Set<THREE.BufferGeometry>();

@@ -302,6 +302,7 @@ export class InputManager {
    * J / K / L while combat modes are active. Free Skate keeps default mouse tricks.
    */
   private combatMode = false;
+  private huntMode = false;
   private prevPadX = false;
   private prevPadYDir = 0;
   private padUpFlickAt = -Infinity;
@@ -600,6 +601,11 @@ export class InputManager {
     return this.combatMode;
   }
 
+  setHuntMode(enabled: boolean): void {
+    this.huntMode = enabled;
+    this.refreshActions('live');
+  }
+
   private rebuildBindingIndex(): void {
     const map = new Map<string, ActionName[]>();
     const prevent = new Set<string>(ALWAYS_PREVENT_KEYS);
@@ -802,7 +808,9 @@ export class InputManager {
   // -------------------------------------------------------------------------
 
   private physicalActionHeld(action: ActionName): boolean {
-    if (this.combatMode) {
+    if (this.huntMode && action === 'placeMarker' && this.codeHeld.has('Mouse0')) return true;
+    if (this.huntMode && action === 'replay' && this.codeHeld.has('Mouse2')) return true;
+    if (this.combatMode || this.huntMode) {
       // Combat remap: Mouse0/1/2 are reserved for fire/aim, so flips move to
       // the right-hand home-row keys J / K / L (B still shoves).
       if (action === 'kickflip') return this.codeHeld.has('KeyJ');

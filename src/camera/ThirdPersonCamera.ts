@@ -12,6 +12,8 @@ import { CAMERA } from '../config/tuning';
 import { clamp, clamp01, damp, forwardFromYaw, lerp, smoothstep, wrapAngle } from '../core/math';
 
 export interface ThirdPersonUpdateOptions {
+  shoulderView?: boolean;
+  holdLook?: boolean;
   steer?: number;
   speed?: number;
   mode?: MovementMode;
@@ -193,7 +195,7 @@ export class ThirdPersonCamera {
     if (d > 0) {
       this.bodyYaw = smoothAngle(this.bodyYaw, followTargetYaw, BODY_FOLLOW_RATE, d);
       const idleLook = this.clock - this.lastLookTime;
-      if (idleLook > AUTO_RECENTER_DELAY && Math.abs(this.yawOffset) > 0.001) {
+      if (!opts?.holdLook && idleLook > AUTO_RECENTER_DELAY && Math.abs(this.yawOffset) > 0.001) {
         // Steering or airborne: snap back quickly like a THPS follow camera.
         // Idle/free-roam: a gentle drift back so the player can still pose the view.
         const activeRide = Math.abs(steer) > 0.12 || mode === 'air' || speed > 5;
@@ -218,29 +220,33 @@ export class ThirdPersonCamera {
     // lower-centre of frame and upcoming lines stay readable (even when riding
     // fakie/switch after a 180).
     const orbitFwd = forwardFromYaw(totalYaw);
+    // Offset the camera and sight line together so Terry stays left of the reticle.
+    // Include the lateral displacement in the collision sweep, even near walls.
+    const shoulder = opts?.shoulderView ? 1.27 : 0;
+    const armLength = opts?.shoulderView ? 3.25 : DISTANCE;
+    const sideX = -orbitFwd.z * shoulder, sideZ = orbitFwd.x * shoulder;
     const fwdAir = air * 0.1;
     const lookX = px + orbitFwd.x * (LOOK_AHEAD + fwdAir);
     const lookY = py + LOOK_HEIGHT - 0.16 * crouch - 0.06 * landing;
     const lookZ = pz + orbitFwd.z * (LOOK_AHEAD + fwdAir);
-    this._lookAt.x = lookX;
-    this._lookAt.y = lookY;
-    this._lookAt.z = lookZ;
+    this._lookAt.x = lookX + sideX * 0.68;
+    this._lookAt.y = lookY + shoulder * 0.48;
+    this._lookAt.z = lookZ + sideZ * 0.68;
 
     // Desired camera position on an orbit sphere behind the total yaw.
-    let distance = DISTANCE;
-    const desiredX = this._pivot.x - orbitFwd.x * DISTANCE * cosE;
-    const desiredY = this._pivot.y + DISTANCE * sinE;
-    const desiredZ = this._pivot.z - orbitFwd.z * DISTANCE * cosE;
+    const desiredX = this._pivot.x - orbitFwd.x * armLength * cosE + sideX;
+    const desiredY = this._pivot.y + armLength * sinE;
+    const desiredZ = this._pivot.z - orbitFwd.z * armLength * cosE + sideZ;
     this._desired.x = desiredX;
     this._desired.y = desiredY;
     this._desired.z = desiredZ;
 
     // Spring-arm collision: sphere-cast from pivot toward the ideal eye.
-    let allowed = DISTANCE;
     let ox = desiredX - this._pivot.x;
     let oy = desiredY - this._pivot.y;
     let oz = desiredZ - this._pivot.z;
     const full = Math.hypot(ox, oy, oz);
+    let allowed = full;
     if (full > 1e-5) {
       ox /= full;
       oy /= full;
@@ -262,11 +268,11 @@ export class ThirdPersonCamera {
     } else {
       this.collisionDistance = allowed;
     }
-    distance = clamp(this.collisionDistance, MIN_COLLISION_DISTANCE, DISTANCE);
+    const distance = clamp(this.collisionDistance, MIN_COLLISION_DISTANCE, full);
 
-    let camX = this._pivot.x + orbitFwd.x * -distance * cosE;
-    let camY = this._pivot.y + distance * sinE;
-    let camZ = this._pivot.z + orbitFwd.z * -distance * cosE;
+    const camX = this._pivot.x + ox * distance;
+    let camY = this._pivot.y + oy * distance;
+    const camZ = this._pivot.z + oz * distance;
 
     // Ground/ceiling safety: never let the camera drop into the pavement.
     if (this.physics) {

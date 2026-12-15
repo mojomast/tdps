@@ -5,10 +5,11 @@ import { Pursuit, RUN_SECONDS, type HuntMove } from '../src/hunted/Pursuit';
 const flat: PhysicsQuery = {
   overlapSphere: () => false,
   castSphere: () => null,
-  raycast(origin, dir) {
-    return dir.y < 0 ? {
-      point: { ...origin, y: 0 }, normal: { x: 0, y: 1, z: 0 },
-      distance: origin.y, surface: 'concrete', colliderId: 'ground',
+  raycast(origin, dir, length) {
+    const distance = -origin.y / dir.y;
+    return dir.y < 0 && distance <= length + 1e-6 ? {
+      point: { x: origin.x + dir.x * distance, y: 0, z: origin.z + dir.z * distance }, normal: { x: 0, y: 1, z: 0 },
+      distance, surface: 'concrete', colliderId: 'ground',
     } : null;
   },
 };
@@ -20,7 +21,7 @@ function fixture() {
   function advance(seconds: number, move?: HuntMove) {
     for (let i = 0; i < Math.round(seconds * 120); i++) run.step(1 / 120, player, i === 0 ? move : undefined);
   }
-  return { run, advance, position };
+  return { run, advance, position, player };
 }
 
 describe('Hunted', () => {
@@ -71,21 +72,34 @@ describe('Hunted', () => {
     expect(run.shots).toBe(1);
   });
 
-  it('the flame patch stays on the ground, interrupts later arrivals and expires', () => {
-    const { run, advance, position } = fixture();
+  it('shows an aimed preview and lands exactly there after Terry skates away', () => {
+    const { run, advance, position, player } = fixture();
     run.started = true;
-    advance(0.1, 'molotov');
-    position.z = 1;
-    expect(run.repelled).toBe(0);
-    advance(1.5, 'molotov');
-    expect(run.flames?.center.z).toBe(0);
-    expect(run.cocktails).toBe(1);
-    expect(run.repelled).toBeGreaterThan(0);
-    advance(2.5);
+    const aim = { yaw: Math.PI / 2, pitch: 0.1 };
+    run.setAim(player, aim, true);
+    const target = run.preview!.points.at(-1)!;
+    expect(target.x).toBeCloseTo(-12.6);
+    expect(run.cocktails).toBe(2);
+    run.step(1 / 120, player, 'molotov', aim);
+    position.z = 12;
+    advance(0.2, 'molotov');
+    expect(run.flight).not.toBeNull();
     expect(run.flames).toBeNull();
-    expect(run.lives).toBe(3);
+    advance(0.9);
+    expect(run.flames?.center).toEqual(target);
+    expect(run.cocktails).toBe(1);
+    advance(4);
+    expect(run.flames).toBeNull();
     run.rewardTrick();
     expect(run.cocktails).toBe(2);
+  });
+
+  it('uses camera heading rather than board heading for the arcade blast', () => {
+    const { run, player } = fixture();
+    run.started = true;
+    run.step(1 / 120, player, 'shotgun', { yaw: 2.5, pitch: 0 });
+    expect(run.agents[2].stunned).toBeGreaterThan(0);
+    expect(run.repelled).toBe(1);
   });
 
   it('breaking contact cancels the grab and the run ends when the clock runs out', () => {

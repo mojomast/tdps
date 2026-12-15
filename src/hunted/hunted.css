@@ -24,3 +24,6 @@
 .hunt-item kbd { color:#16141b; background:#f6e9c9; padding:.2em .44em; font:bold .9em var(--font-mono) }
 .hunt-item b { color:#ffb93b; margin-left:auto; font-weight:400; padding-left:.35em }
 .hunt-item.unavailable { opacity:.61; border-color:#aaa }
+.hunt-reticle { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:21px; height:21px; border:2px solid white; border-radius:50%; filter:drop-shadow(0 1px 2px #141118) }
+.hunt-reticle::before { content:''; position:absolute; inset:7px; background:white; border-radius:50% }
+.hunt-reticle.aiming { border-color:#ffb93b; border-style:dashed }

@@ -129,11 +129,11 @@ Pick **Hunted** on the title screen. Terry has 60 seconds to shake his plainclot
 
 | Keyboard | Gamepad | Arcade move |
 |---|---|---|
-| **T** | L3 | Double-barrel shotgun — forward knockback burst |
-| **V** | Back | Molotov cocktail — a temporary flame patch on the pavement |
+| **Left click** / **T** | L3 | Double-barrel shotgun — arcade knockback in the camera direction |
+| **Hold right click** / **V** | Hold Back | Molotov cocktail — preview the arc, then release to throw |
 | **R** | R3 | Pulse — an expanding shockwave all around Terry |
 
-Flips and grabs restore one spent item charge, prioritizing the shotgun. Clean landings speed up pulse recovery. Hunted starts in third person; **P** switches cameras. **Esc** pauses the run. The result screen shows survival time, agents repelled and remaining lives.
+Aim with the mouse or right stick. Terry carries the shotgun in both hands and switches to a bottle during the throw. A dotted arc shows the flight path and a gold ring marks the landing. Flips (**J/K/L**) and grabs restore one spent item charge, prioritizing the shotgun. Clean landings speed up pulse recovery. Hunted starts in third person; **P** switches cameras. **Esc** pauses the run. The result screen shows survival time, agents repelled and remaining lives.
 
 ![The twelve plainclothes agent outfits, from a varsity jacket and a tourist shirt to a courier bag and a hoodie](docs/media/hunted-agents.webp)
 

@@ -704,7 +704,8 @@ export class Game {
             // look deltas are applied during stepSimulation via cameraRig.addLook
           }
           if (!blocked) this.updateRideCamera(rawDt, interp.player, interp.board);
-          this.rig.update(rawDt, interp.player, interp.board, alpha);
+          const carry = this.huntView?.carry.prepare(this.cameraRig.camera, this.cameraView === 'first', interp.player);
+          this.rig.update(rawDt, interp.player, interp.board, alpha, carry);
           this.dynamicProps.updateVisuals();
           this.huntView?.update(interp.player, this.cameraRig.camera, !!this.lastInput.gamepadActive);
           this.operation?.frameUpdate(rawDt, interp.player, interp.board, this.cameraRig.camera);
@@ -882,12 +883,16 @@ export class Game {
     this.operation?.stepFixed(PHYSICS.fixedDt, player, board, snapshot);
     if (this.hunt) {
       const run = this.hunt;
+      const aim = this.cameraView === 'third' ? this.thirdCamera.getTarget() : this.cameraRig.getTarget();
+      const held = snapshot.actions.replay || snapshot.actions.challenges;
+      const released = !held && (snapshot.released.has('replay') || snapshot.released.has('challenges'));
+      run.setAim(player, aim, held);
       const move = snapshot.pressed.has('placeMarker') ? 'shotgun'
-        : snapshot.pressed.has('replay') || snapshot.pressed.has('challenges') ? 'molotov'
+        : released ? 'molotov'
         : snapshot.pressed.has('returnMarker') ? 'pulse' : undefined;
       if (snapshot.pushAxis || snapshot.pressed.has('push') || snapshot.actions.jump || player.speed > 1 || move) run.started = true;
       const lives = run.lives;
-      run.step(PHYSICS.fixedDt, player, move);
+      run.step(PHYSICS.fixedDt, player, move, aim);
       if (run.pulse && run.pulseAge === 0) this.audio.playCue('checkpoint', 1);
       if (run.blast?.age === 0) this.audio.playCue('bail', 1.2);
       if (run.flames?.age === 0) this.audio.playCue('slide', 1.1);
@@ -1011,6 +1016,7 @@ export class Game {
     this.rig.reset();
     const ps = this.controller.getState();
     if (mode === 'hunted') {
+      this.input.setHuntMode(true);
       this.huntView?.dispose();
       this.hunt = new Pursuit(this.physics, ps);
       this.huntView = new HuntView(this.hunt, this.scene, this.uiRoot);
@@ -1059,6 +1065,7 @@ export class Game {
   }
 
   private endHunt() {
+    this.input.setHuntMode(false);
     this.huntView?.dispose();
     this.huntView = null;
     this.hunt = null;
@@ -1164,6 +1171,10 @@ export class Game {
     }
     if (this.flow !== 'playing') return;
     this.flow = 'paused';
+    if (this.hunt) {
+      this.hunt.aiming = false;
+      this.hunt.preview = null;
+    }
     this.operation?.onPause();
     this.input.setEnabled(false);
     this.cameraRig.setEnabled(false);
@@ -1489,12 +1500,12 @@ export class Game {
   private updateRideCamera(dt: number, player: Readonly<PlayerState>, board: Readonly<BoardState>): void {
     const opts = { steer: this.lastInput.steer, speed: player.speed, mode: player.mode };
     if (this.cameraView === 'third') {
-      this.thirdCamera.update(dt, player, board, opts);
+      this.thirdCamera.update(dt, player, board, { ...opts, shoulderView: !!this.hunt, holdLook: this.hunt?.aiming });
       this.applyLookDownFraming(0);
     } else {
       const target = this.cameraRig.update(dt, player, board, opts);
       this.cameraRig.applyTarget(target);
-      this.applyLookDownFraming(target.pitch);
+      this.applyLookDownFraming(this.hunt ? 0 : target.pitch);
     }
   }
 
@@ -1618,7 +1629,11 @@ export class Game {
 
     let hint: string | null = null;
     if (this.settings.get().showHints && this.flow === 'playing' && !this.tutorial.isActive()) {
-      if (this.simTime - this.playStartedAt < 22) {
+      if (this.hunt) {
+        hint = this.hunt.aiming ? (this.hunt.preview ? 'Release to throw' : 'No landing in range')
+          : this.lastInput.gamepadActive ? 'Right stick aim · L3 blast · Hold Back to aim throw · R3 pulse'
+          : 'Mouse aim · Left click blast · Hold right click to aim throw · R pulse · J/K/L tricks · P camera';
+      } else if (this.simTime - this.playStartedAt < 22) {
         hint = 'W push · A/D carve · hold + release SPACE to ollie · LMB flip · hold C manual · pop then F grind · P camera';
       }
     }

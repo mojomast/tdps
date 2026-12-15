@@ -1,4 +1,5 @@
 import type { PhysicsQuery, PlayerState, Vec3 } from '../contracts';
+import { throwArc, type Aim, type ThrowArc } from './ThrowArc';
 
 export const RUN_SECONDS = 60;
 export const PULSE_RADIUS = 8;
@@ -37,6 +38,9 @@ export class Pursuit {
   pulseAge = 0;
   shots = 2;
   cocktails = 2;
+  aiming = false;
+  preview: ThrowArc | null = null;
+  flight: { arc: ThrowArc; age: number } | null = null;
   blast: { origin: Vec3; yaw: number; age: number } | null = null;
   flames: { center: Vec3; age: number } | null = null;
   private nextLook = OPENING.length;
@@ -62,7 +66,12 @@ export class Pursuit {
     else if (this.cocktails < 2) this.cocktails++;
   }
 
-  step(dt: number, rider: Rider, move?: HuntMove) {
+  setAim(rider: Rider, aim: Aim, held: boolean) {
+    this.aiming = held && !this.flames && !this.flight && this.cocktails > 0 && rider.mode !== 'bail';
+    this.preview = this.aiming ? throwArc(this.world, rider.position, aim) : null;
+  }
+
+  step(dt: number, rider: Rider, move?: HuntMove, aim: Aim = { yaw: rider.yaw, pitch: -0.2 }) {
     if (this.result || !this.started) return;
     this.time = Math.min(RUN_SECONDS, this.time + dt);
     this.recharge(dt);
@@ -70,6 +79,14 @@ export class Pursuit {
     this.pulseAge += dt;
     if (this.blast && (this.blast.age += dt) >= 0.32) this.blast = null;
     if (this.flames && (this.flames.age += dt) >= 4) this.flames = null;
+    if (this.flight) {
+      this.flight.age += dt;
+      if (this.flight.age >= this.flight.arc.duration) {
+        const { points } = this.flight.arc;
+        this.flames = { center: points[points.length - 1], age: 0 };
+        this.flight = null;
+      }
+    }
     if (this.time >= RUN_SECONDS) return;
     if (rider.mode === 'bail') move = undefined;
     if (move === 'pulse' && !this.cooldown) {
@@ -77,17 +94,17 @@ export class Pursuit {
       this.pulse = { ...rider.position };
       this.pulseAge = 0;
       this.scatter(rider.position, PULSE_RADIUS, true);
-    } else if (move === 'shotgun' && this.shots && !this.blast) {
+    } else if (move === 'shotgun' && this.shots && !this.blast && !this.aiming && !this.flight) {
       this.shots--;
-      this.blast = { origin: { ...rider.position }, yaw: rider.yaw, age: 0 };
-      this.scatter(rider.position, BLAST_RANGE, true, rider.yaw);
-    } else if (move === 'molotov' && this.cocktails && !this.flames) {
-      const center = { ...rider.position };
-      const ground = this.world.raycast({ ...center, y: center.y + 0.35 }, DOWN, 10);
-      if (ground) {
+      this.blast = { origin: { ...rider.position }, yaw: aim.yaw, age: 0 };
+      this.scatter(rider.position, BLAST_RANGE, true, aim.yaw);
+    } else if (move === 'molotov' && this.cocktails && !this.flames && !this.flight) {
+      const arc = this.preview ?? throwArc(this.world, rider.position, aim);
+      this.aiming = false;
+      this.preview = null;
+      if (arc) {
         this.cocktails--;
-        center.y = ground.point.y;
-        this.flames = { center, age: 0 };
+        this.flight = { arc, age: 0 };
       }
     }
 

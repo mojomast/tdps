@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('Hunted: defend, pause, get caught, retry, and return to Free Skate', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
@@ -30,14 +30,13 @@ test('Hunted: defend, pause, get caught, retry, and return to Free Skate', async
   await expect(page.getByTestId('btn-resume')).toBeHidden();
   await page.getByTestId('btn-restart').click();
   await expect(hud).toContainText('PULSE READY');
-  await page.evaluate(() => {
-    const game = window.__GRIPTAPE__!;
-    game.pulseAction('placeMarker');
-    game.advance(0.1);
-    game.pulseAction('replay');
-    game.advance(0.1);
-  });
+  await page.mouse.click(640, 360);
   await expect(page.locator('.hunt-item').filter({ hasText: 'Double-barrel shotgun' })).toContainText('×1');
+  await page.keyboard.press('p');
+  await page.mouse.down({ button: 'right' });
+  await expect(page.locator('.hunt-reticle.aiming')).toBeVisible();
+  await expect(page.locator('.hunt-item').filter({ hasText: 'Molotov cocktail' })).toContainText('×2');
+  await page.mouse.up({ button: 'right' });
   await expect(page.locator('.hunt-item').filter({ hasText: 'Molotov cocktail' })).toContainText('×1');
   await page.evaluate(() => window.__GRIPTAPE__!.pause());
   await page.getByTestId('btn-title').click();

@@ -93,7 +93,18 @@ export interface RiderDebug {
   reachErrorArms: [number, number];
 }
 
+/** Optional two-hand pose in camera-facing coordinates. Offsets are relative to
+ * the shoulder midpoint in third person, or the eye in first person. */
+export interface CarryPose {
+  eye: THREE.Vector3;
+  orientation: THREE.Quaternion;
+  offsets: [THREE.Vector3, THREE.Vector3];
+  wrists: [THREE.Vector3, THREE.Vector3];
+}
+
 export class RiderBody {
+  private readonly carryOrigin = new THREE.Vector3();
+  private readonly carryRotation = new THREE.Quaternion();
   readonly root = new THREE.Group();
   private readonly terry = new TerryRiderModel();
 
@@ -330,7 +341,7 @@ export class RiderBody {
    * @param board   interpolated board state (read-only)
    * @param pose    animator pose
    */
-  update(dt: number, player: Readonly<PlayerState>, board: Readonly<BoardState>, pose: Readonly<RigPose>): void {
+  update(dt: number, player: Readonly<PlayerState>, board: Readonly<BoardState>, pose: Readonly<RigPose>, carry?: CarryPose): void {
     const dSec = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.05) : 0;
     const pp = player.position;
     const px = finite(pp.x);
@@ -491,7 +502,8 @@ export class RiderBody {
       BASE_HIP_Y - hipDrop + 0.0026 * Math.sin(pose.time * 1.75) + 0.0014 * Math.sin(pose.time * 3.1 + 0.7);
     this._torsoPos.set(hipX, hipY, hipZ);
 
-    const torsoYaw =
+    if (carry) this.carryRotation.copy(this._invRootQuat).multiply(carry.orientation);
+    const torsoYaw = carry ? this._euler.setFromQuaternion(this.carryRotation, 'YXZ').y - 0.28 :
       -sSmooth * BLADE + s * 0.2 * pushW + s * 0.24 * grind + s * 0.1 * air + s * 0.2 * grab + bail * bailSide * 0.3;
     const torsoPitch =
       0.15 -
@@ -521,7 +533,7 @@ export class RiderBody {
     this.dbgTorso.copy(this._torsoPos);
 
     // --- Head (hidden in first person) ----------------------------------------------------
-    this.headGroup.rotation.y = -torsoYaw + pose.headYaw * 0.4 - carve * 0.14;
+    this.headGroup.rotation.y = carry ? 0.28 : -torsoYaw + pose.headYaw * 0.4 - carve * 0.14;
     this.headGroup.rotation.x = clamp(torsoPitch * 0.8 + 0.04 - air * 0.08, -0.3, 0.65);
     this.headGroup.rotation.z = -torsoRoll * 0.45;
     this.dbgHead.set(0, HEAD_CENTER_LOCAL_Y, 0).applyQuaternion(this._torsoQuat).add(this._torsoPos);
@@ -564,6 +576,17 @@ export class RiderBody {
         const vz = i === 0 ? -0.1 : -0.085;
         this._v9.set(vx, vy, vz);
         this._shoulders[i].lerp(this._v9, fpArm);
+      }
+    }
+
+    if (carry) {
+      if (this.firstPerson) {
+        this.carryOrigin.copy(carry.eye).sub(this._rootPos).applyQuaternion(this._invRootQuat);
+        for (let i = 0; i < 2; i++) {
+          this._shoulders[i].set(i ? 0.25 : -0.19, -0.29, -0.11).applyQuaternion(this.carryRotation).add(this.carryOrigin);
+        }
+      } else {
+        this.carryOrigin.addVectors(this._shoulders[0], this._shoulders[1]).multiplyScalar(0.5);
       }
     }
 
@@ -853,7 +876,10 @@ export class RiderBody {
         pzE = lerp(pzE, 0.35, bail);
       }
 
-      this._v5.set(pxE, pyE, pzE);
+      if (carry) {
+        this._v3.copy(carry.offsets[i]).applyQuaternion(this.carryRotation).add(this.carryOrigin);
+        this._v5.set(side * 0.55, -1, 0.1).applyQuaternion(this.carryRotation);
+      } else this._v5.set(pxE, pyE, pzE);
       const ik = solveTwoBoneIK(this._shoulders[i], this._v3, this._v5, upperArm, forearm, this._ikArm[i]);
 
       // Apply arm bones.
@@ -872,7 +898,11 @@ export class RiderBody {
       this.elbowGroups[i].quaternion.copy(this._qC);
       // Hand: continues the forearm; the grabbing hand curls in toward the deck edge.
       this.handGroups[i].quaternion.identity();
-      if (grab > 0.001 && side === Math.sign(pose.grabHand)) {
+      if (carry) {
+        carry.wrists[i].copy(ik.end).applyQuaternion(this._rootQuat).add(this._rootPos);
+        this._qE.setFromAxisAngle(this._v9.set(1, 0, 0), Math.PI / 2);
+        this.handGroups[i].quaternion.copy(this._qB).invert().multiply(this.carryRotation).multiply(this._qE);
+      } else if (grab > 0.001 && side === Math.sign(pose.grabHand)) {
         this._euler.set(-0.35 * grab, 0, 0, 'YXZ');
         this._qE.setFromEuler(this._euler);
         this.handGroups[i].quaternion.multiply(this._qE);
