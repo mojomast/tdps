@@ -1,0 +1,93 @@
+.cover {
+  --black:#18171c;
+  --ivory:#fff1cf;
+  --red:#ef4727;
+  --gold:#ffbf2e;
+  color:var(--black);
+  overflow:hidden;
+  isolation:isolate;
+  background:#ffebbd;
+  font:400 min(1.17vw,1.95vh)/1 var(--font-display);
+  text-transform:uppercase;
+}
+.cover-art,.cover-rider,.cover:after { position:absolute; inset:0; pointer-events:none }
+.cover-art {
+  background: url('./cover/bay.svg') center/100% 100% no-repeat;
+  z-index:-2;
+}
+.cover-rider {
+  background: url('./cover/terry.svg') center/contain no-repeat;
+  left:40%; right:-1%; top:4%; bottom:7%; z-index:-1;
+}
+.cover:after { content:''; background:var(--grain); mix-blend-mode:multiply; opacity:.56; z-index:6 }
+.cover button {
+  border:none; padding:0; margin:0; color:inherit; background:none; font:inherit;
+  cursor:pointer; text-transform:inherit; text-align:left;
+}
+.cover-icon { display:block; width:1em; flex:none }
+.cover-icon svg,.cover button svg { width:100%; height:auto }
+.cover-main { position:absolute; left:7vw; top:46%; transform:translateY(-50%); width:33em }
+.cover-locale { display:flex; align-items:center; gap:.7em; font:1000 .91em var(--font-mono); letter-spacing:.19em; transform:rotate(-5deg); width:max-content }
+.cover-locale .cover-icon { color:var(--red); width:1.85em }
+.cover-locale i { width:2.8em; height:2px; background:currentColor }
+.cover h1 {
+  transform:rotate(-5deg) skewX(-10deg) scaleX(.98); transform-origin:left center;
+  width:max-content; margin:.11em 0 .29em -.025em; font:400 9.25em/1 var(--font-display);
+  letter-spacing:-.036em; color:var(--ivory); -webkit-text-stroke:.071em var(--black); paint-order:stroke fill;
+  text-shadow:-.014em .045em var(--black),-.032em .067em var(--black);
+  filter:drop-shadow(-.026em .035em 0 var(--red));
+}
+.cover h1 span { color:var(--red); paint-order:stroke fill }
+.cover h1:after { content:''; position:absolute; inset:.025em 0 .025em; background:url('./cover/flecks.webp') repeat; background-size:2em auto; opacity:.44; mix-blend-mode:multiply }
+.cover-menu { width:24.5em; transform:rotate(-2deg); margin-left:-.6em }
+.cover-mode { position:relative; width:100%; height:1.86em; display:flex; gap:.52em; align-items:center; padding:0 .7em!important; font-size:2.18em!important; letter-spacing:.02em; transform:skewX(-7deg); transition:transform .14s }
+.cover-mode .cover-icon { width:.9em }
+.cover-mode:nth-child(3) span:nth-child(2) { font-size:.85em; white-space:nowrap }
+.cover-mode .cover-icon:last-child { margin-left:auto; visibility:hidden }
+.cover-mode b { background:var(--red); padding:.21em .48em; color:#fff; font:bold .45em var(--font-mono); transform:rotate(6deg); letter-spacing:.055em }
+.cover-mode:before { content:''; position:absolute; inset:0 -.33em; z-index:-1; background:var(--black); opacity:0; mask:url('./cover/brush.svg') center/100% 100% }
+.cover-mode:hover,.cover-mode:focus,.cover-menu:not(:has(button:is(:hover,:focus))) .cover-mode:first-child { color:var(--gold); transform:translateX(.12em) skewX(-7deg) }
+.cover-menu:has(button:hover) .cover-mode:focus:not(:hover) { color:var(--black) }
+.cover-mode:hover:before,.cover-mode:focus:before,.cover-menu:not(:has(button:is(:hover,:focus))) .cover-mode:first-child:before { opacity:1 }
+.cover-menu:has(button:hover) .cover-mode:focus:not(:hover):before { opacity:0 }
+.cover-mode:is(:hover,:focus) .cover-icon:last-child,.cover-menu:not(:has(button:is(:hover,:focus))) .cover-mode:first-child .cover-icon:last-child { visibility:visible }
+.cover-menu:has(button:hover) .cover-mode:focus:not(:hover) .cover-icon:last-child { visibility:hidden }
+.gt-ui .cover-menu button:focus-visible { outline:0; box-shadow:none }
+.cover-links { border-top:2px solid; display:grid; grid-template-columns:1fr 1fr; padding-top:.8em; margin:.85em 0 0 1.4em; width:21.5em; transform:skewX(-5deg) }
+.cover-links button { display:flex; align-items:center; gap:.62em; font-size:1.29em; letter-spacing:.035em; padding:.33em .2em }
+.cover-links .cover-icon { width:1.04em }
+.cover-links button:is(:hover,:focus-visible) { color:#ba291c; text-decoration:underline; text-underline-offset:.17em }
+.cover-pass { position:absolute; top:4%; right:3.5%; display:flex; align-items:center; gap:.7em; color:var(--ivory); background:var(--black); padding:.65em 1em .65em .72em; transform:rotate(2deg); box-shadow:.26em .26em 0 var(--red) }
+.cover-pass strong { background:var(--gold); color:var(--black); padding:.8em .52em; font:400 1.22em var(--font-display); transform:rotate(-4deg) }
+.cover-pass b { font:400 1.13em var(--font-display); letter-spacing:.045em }
+.cover-pass div div { background:#5d5450; height:.3em; margin:.29em 0 }
+.cover-pass i { background:var(--gold); display:block; height:100%; transform-origin:left }
+.cover-pass small { display:block; font:bold .7em var(--font-mono) }
+.cover footer { position:absolute; bottom:0; left:0; right:0; padding:0 4vw; height:8.7%; background:var(--black); color:var(--ivory); display:flex; align-items:center; justify-content:space-between; font-size:max(12px,1em) }
+.cover footer:before { position:absolute; content:''; inset:-.65em 0 95%; background:var(--black); clip-path:polygon(0 30%,19% 54%,14% 65%,44% 22%,52% 51%,86% 15%,75% 38%,100% 20%,100% 100%,0 100%) }
+.cover-music,.cover-keys { display:flex; align-items:center; gap:.45em }
+.cover-music>.cover-icon { width:2.6em; color:var(--gold); transform:rotate(-8deg); margin-right:.4em }
+.cover-music div { display:flex; flex-direction:column; gap:.28em; margin-right:.9em; min-width:7em }
+.cover-music div span,.cover-keys { font:bold .81em var(--font-mono); letter-spacing:.08em }
+.cover-music div span { opacity:.73 }
+.cover-music div button { font-size:1.2em; letter-spacing:.04em }
+.cover-music>button { width:2em; height:2em; display:grid; place-items:center }
+.cover-music [aria-pressed] { padding:.3em; border:2px solid; border-radius:50% }
+.cover-music button:hover { color:var(--gold) }
+.cover-keys kbd { font:inherit; font-size:1.25em; letter-spacing:0; padding:.13em .42em; border:1px solid; border-bottom-width:3px; border-radius:4px }
+.cover-keys kbd:last-child { margin-left:1.5em; font-size:1em; padding:.35em .66em }
+.cover-keys kbd:not(:first-child) { margin-right:.4em }
+@media (max-aspect-ratio: 6/5) {
+  .cover { font-size:1.34vw }
+  .cover-main { left:5% }
+  .cover-rider { left:43%; right:-6%; top:10% }
+}
+@media (max-aspect-ratio: 4/5) {
+  .cover { font-size:min(2.2vw,1.52vh) }
+  .cover-main { left:7%; top:38% }
+  .cover-art { background-size:150% 100%; background-position:left }
+  .cover-rider { left:31%; right:-8%; top:56%; bottom:9% }
+  .cover-keys { display:none }
+  .cover footer { justify-content:center }
+  .cover-links { font-size:1.06em }
+}

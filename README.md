@@ -1,5 +1,7 @@
 # GRIPTAPE
 
+**[Play in your browser](https://mojomast.github.io/tdps/)** · Select **Hunted** on the title screen for the CIA chase.
+
 ### Skateboarding through Marisol Bay at golden hour — first or third person.
 
 [![Three.js](https://img.shields.io/badge/Three.js-r187-000000?logo=three.js&logoColor=white)](https://threejs.org/)
@@ -10,7 +12,7 @@
 [![Playwright](https://img.shields.io/badge/Playwright-e2e-2EAD33?logo=playwright&logoColor=white)](#testing--quality)
 [![WebGL2](https://img.shields.io/badge/WebGL-2-blue)](#architecture)
 
-![GRIPTAPE title screen — golden-hour Embarcadero Plaza behind the main menu](docs/media/title.webp)
+![GRIPTAPE title screen — Terry skating over Marisol Bay](docs/media/title.webp)
 
 **GRIPTAPE** is a browser skateboarding game about speed, flow and creative lines in a golden-hour coastal city. Push, carve, ollie, flip, spin, grab, grind, manual and bank combos across five connected districts — in **first person**, or in a THPS-style **third-person follow camera**. It is built with Three.js, TypeScript, Rapier and the Web Audio API, and needs no backend, API keys or accounts.
 
@@ -120,6 +122,20 @@ The pipeline is deterministic (re-running reproduced the same 25 textures byte-f
 ### Free Skate (original game)
 
 The full original experience: first/third-person skating, 24 tricks, grinds, manuals, 25 challenges, collectibles, progression, customization, session markers, replays, tutorials and the five districts — no enemies or combat. Free Skate keeps the classic mouse trick controls (left click Kickflip, right click Heelflip, middle click Pop shove-it).
+
+### Hunted
+
+Pick **Hunted** on the title screen. Terry has 60 seconds to shake his plainclothes CIA tail in Marisol Bay. Push off to start. Three grabs end the run. Keep moving, break contact during a grab, or land an ollie over an agent. More agents join every 15 seconds. The radar shows nearby pursuers and the teal pulse radius.
+
+| Keyboard | Gamepad | Arcade move |
+|---|---|---|
+| **T** | L3 | Double-barrel shotgun — forward knockback burst |
+| **V** | Back | Molotov cocktail — a temporary flame patch on the pavement |
+| **R** | R3 | Pulse — an expanding shockwave all around Terry |
+
+Flips and grabs restore one spent item charge, prioritizing the shotgun. Clean landings speed up pulse recovery. Hunted starts in third person; **P** switches cameras. **Esc** pauses the run. The result screen shows survival time, agents repelled and remaining lives.
+
+![The twelve plainclothes agent outfits, from a varsity jacket and a tourist shirt to a courier bag and a hoodie](docs/media/hunted-agents.webp)
 
 ### OPERATION KICKFLIP
 
@@ -291,7 +307,7 @@ npm run test:e2e      # Playwright suites in system Chrome
 - **Terry rider model:** the playable character is extracted offline from the supplied `Terry-Revised.blend` — an illustrated multi-view fan-tribute model noted as such by its author. Its **25 textures** (two baked 2048² WebP atlases + 11 limb illustration PNGs + 12 `inferred reverse` strip PNGs) and **15-part geometry** (embedded as base64 typed arrays in `src/player/terry/terryGeometry.ts`) are part of this repository. Source pipeline: `scripts/terry/export_terry.py` + `scripts/terry/pack_terry.py`; details: [src/player/terry/README.md](src/player/terry/README.md).
 - **No network assets at runtime:** every texture, model, sound and font ships in the bundle; GRIPTAPE makes zero network requests for art, audio, fonts or data.
 - **Libraries:** [Three.js](https://threejs.org/) (MIT), [Rapier](https://rapier.rs/) (`@dimforge/rapier3d-compat`, Apache-2.0), [Vite](https://vite.dev/) (MIT), TypeScript (Apache-2.0). Development/testing: Vitest (MIT), Playwright (Apache-2.0).
-- **Fonts:** system/local stacks only (Impact / Haettenschweiler-style condensed display, Arial Narrow, Georgia, Courier New / system UI fallbacks).
+- **Fonts:** bundled Anton via `@fontsource/anton` (SIL Open Font License 1.1), plus local system fallbacks.
 - **Fiction:** GRIPTAPE, Marisol Bay, OPERATION KICKFLIP, the Null Front and all crew, brand and district names are original fiction. Any resemblance to your local spot is pure golden hour.
 
 ---
@@ -308,7 +324,6 @@ These are the known caveats after automated QA and review passes (evidence: [doc
 - **No rebinding UI yet.** Keyboard/mouse bindings are rebindable through `InputManager.setBindings()` and persist locally, but the Controls screen is a reference only. Gamepad mapping is fixed to the THPS Xbox layout; nose manual on a pad is the Down→Up stick/D-pad flick (no dedicated button).
 - **Audio was verified by unlock/state, event wiring and unit checks, not by a human listening test in this headless environment.** All music and SFX are synthesized procedurally; volume controls and track switching were exercised in-browser.
 - **District travel.** The five districts are physically connected by avenues with signposted gates; the **Pause menu** has fast-travel buttons for every district and starting any challenge teleports you to its start. There is no in-world map or HUD minimap; travel by rolling is a 20–35 m ride.
-- **Race/line personal bests** are stored as elapsed seconds, but the save merge keeps the numerically larger best; replaying a race slower can overwrite a faster local record (first completion time is preserved for display). Score/combo bests are unaffected.
 - **Session markers are per-session** (in memory, up to 5); only the most recently placed marker is active and there is no UI shortcut to cycle older pins (a 6th placement recycles the oldest). Settings, progression, deck/wheel/clothing choices, challenge completion, collectibles and records persist in `localStorage` (`griptape:save:v1`, `griptape:settings:v1`, `griptape:bindings:v1`).
 - **Replay cameras:** follow mode replays the recorded active camera (first-person or third-person, with the rig hidden appropriately); orbit/free cameras clamp only to a ground height (no collision with buildings).
 - **Tutorial onboarding:** the “Find a Rail” step has no world waypoint yet (the nearest rail is a short roll from the flip step), and **H** restarts the tutorial at your current position. **Backspace** or the HUD button skips it (the HUD button needs a free cursor; Backspace works under pointer lock).

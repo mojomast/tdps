@@ -183,6 +183,16 @@ export class PauseScreen implements ScreenView {
   }
 
   update(data: UiMenuData): void {
+    const hunt = data.hunt;
+    const finished = !!hunt?.result;
+    this.btnResume.hidden = finished;
+    setText(this.el.querySelector('.pause-head__title')!, hunt?.result?.toUpperCase() ?? 'PAUSED');
+    setText(this.el.querySelector('.pause-head__kicker')!, hunt ? 'HUNTED  /  CIA PURSUIT' : 'MARISOL BAY');
+    setText(this.el.querySelector('.pause-head__sub')!, hunt
+      ? `${hunt.seconds.toFixed(1)}s survived  ·  ${hunt.repelled} agent${hunt.repelled === 1 ? '' : 's'} repelled  ·  ${hunt.lives} ${hunt.lives === 1 ? 'life' : 'lives'} left`
+      : 'Your line is right where you left it.');
+    setText(this.el.querySelector('.pause-foot span')!, finished ? 'ESC — TITLE' : 'ESC — RESUME');
+    setText(this.el.querySelector('.pause-run__note')!, hunt ? 'R / R3 to pulse. Clean landings recharge it.' : 'Take five. The city is not going anywhere.');
     const p = data.progression;
     const hud = this.actions.getLastHud();
     setText(this.statBestEl, formatScore(p.bestScore));
@@ -225,6 +235,6 @@ export class PauseScreen implements ScreenView {
   }
 
   onShow(): void {
-    focusEl(this.btnResume);
+    focusEl(this.btnResume.hidden ? this.el.querySelector<HTMLButtonElement>('[data-testid="btn-restart"]')! : this.btnResume);
   }
 }

@@ -55,6 +55,17 @@ function makeProgression(storage: Storage | null = new FakeStorage()): {
   return { events, progression, storage };
 }
 
+it('persists the fastest line time across completions and save merges', () => {
+  const { events, progression, storage } = makeProgression();
+  const id = 'plaza-marble-warmup';
+  for (const time of [14, 12, 19]) {
+    events.emit('challenge:completed', { id, time, score: time, xp: 150, name: 'Marble Warm-Up' });
+  }
+  progression.setChallengeProgress([{ id, status: 'completed', attempts: 3, best: 18 }]);
+  progression.save();
+  expect(makeProgression(storage).progression.getState().challenges[id].best).toBe(12);
+});
+
 describe('progression level curve', () => {
   it('is monotonic and resolves every boundary', () => {
     expect(xpForLevel(1)).toBe(0);

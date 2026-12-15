@@ -1,0 +1,26 @@
+.is-hunted :is(.hud-markers,.hud-challenge,.hud-collect,.hud-tr__chips,.pause-travel,[data-testid=btn-pause-challenges]) { display:none }
+.gt-ui:not([data-screen=none]) .hunt-hud { display:none }
+.hunt-hud { position:absolute; inset:0; text-align:center; font: 1.15em var(--font-display); color:var(--paper-hi); pointer-events:none }
+.hunt-hud.danger { box-shadow:inset 0 0 7vw #f32b008a }
+.hunt-clock,.hunt-intro,.hunt-meter,.hunt-alert:not(:empty) { background:#16141bf5; box-shadow:3px 3px #faaa38; padding:.32em .9em; transform:rotate(-1deg) }
+.hunt-clock { display:inline-flex; align-items:center; gap:1em; margin-top:1em }
+.hunt-clock strong { font:1.45em var(--font-display); color:#ffbe44 }
+.hunt-clock span { color:coral; letter-spacing:.12em }
+.hunt-alert { display:block; width:max-content; margin:.75em auto; font-weight:400; color:#ff7445 }
+.hunt-scope { position:absolute; left:1.3em; bottom:1.2em }
+.hunt-radar { margin:0 auto .75em; width:104px; height:104px; border:2px solid #ffeaba; position:relative; border-radius:50%; background:radial-gradient(circle,#42ffea22 19px,#42ffea 20px,transparent 21px),#100f15cd }
+.hunt-radar:before { content:'▲'; font:13px/100px sans-serif }
+.hunt-radar i { position:absolute; top:46px; left:46px; width:8px; height:8px; border-radius:50%; box-shadow:0 0 0 1px #151418 }
+.hunt-meter { box-shadow:2px 2px #39b7b0; font: bold .74em var(--font-mono); padding:.75em }
+.hunt-meter div { background:#48454b; margin-top:.55em }
+.hunt-meter i { display:block; height:5px; background:#71f7e1; transform-origin:left }
+.hunt-intro { position:absolute; bottom:6.5%; left:50%; transform:translateX(-50%) rotate(-1deg); width:min(34em,55%); padding:.8em 1.6em }
+.hunt-intro strong { color:#ffb93b; font:2em var(--font-display) }
+.hunt-intro p { font: .9em/1.35 var(--font-body); margin:.45em 0 }
+.hunt-intro b { display:block; margin-top:.8em; color:#71f7e1; font:bold .8em var(--font-mono); text-transform:uppercase }
+.hunt-items { position:absolute; top:7.1em; right:1.3em; display:grid; gap:.4em; transform:rotate(1deg) }
+.hunt-item { background:#16141bf5; border-right:4px solid #ffb93b; display:flex; gap:.5em; font-size:.91em; align-items:center; padding:.48em .65em; text-transform:uppercase }
+.hunt-item svg { width:2em }
+.hunt-item kbd { color:#16141b; background:#f6e9c9; padding:.2em .44em; font:bold .9em var(--font-mono) }
+.hunt-item b { color:#ffb93b; margin-left:auto; font-weight:400; padding-left:.35em }
+.hunt-item.unavailable { opacity:.61; border-color:#aaa }

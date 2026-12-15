@@ -366,9 +366,6 @@ export class OperationUI {
 
   // --- title CTA --------------------------------------------------------------
   private titleCta: HTMLButtonElement | null = null;
-  private titleScreen: HTMLElement | null = null;
-  private titleObserver: MutationObserver | null = null;
-  private titleResizeObserver: ResizeObserver | null = null;
 
   // --- timers / animation -----------------------------------------------------
   private readonly timers = new Set<number>();
@@ -436,7 +433,7 @@ export class OperationUI {
     root.appendChild(this.el);
 
     // 5) Title-screen CTA injection
-    this.setupTitleCta();
+    this.titleCta = this.doc.querySelector<HTMLButtonElement>('[data-testid="btn-operation-kickflip"]');
 
     // Refresh progression lazily if the host already has it.
     this.refreshProgressionFromCallback();
@@ -652,28 +649,7 @@ export class OperationUI {
       this.win.removeEventListener('keydown', this.onOverlayKeyDown, true);
       this.keydownAttached = false;
     }
-    try {
-      this.titleObserver?.disconnect();
-    } catch {
-      /* ignore */
-    }
-    this.titleObserver = null;
-    try {
-      this.titleResizeObserver?.disconnect();
-    } catch {
-      /* ignore */
-    }
-    this.titleResizeObserver = null;
-    try {
-      this.doc.removeEventListener('DOMContentLoaded', this.onDomReady);
-    } catch {
-      /* ignore */
-    }
-    if (this.titleCta) {
-      this.titleCta.remove();
-      this.titleCta = null;
-    }
-    this.titleScreen = null;
+    this.titleCta = null;
     this.el.remove();
   }
 
@@ -702,128 +678,6 @@ export class OperationUI {
           }
         : null,
     };
-  }
-
-  // =========================================================================
-  // Title CTA injection
-  // =========================================================================
-
-  private readonly onDomReady = (): void => {
-    this.tryInjectTitleCta();
-  };
-
-  private setupTitleCta(): void {
-    this.tryInjectTitleCta();
-    try {
-      if (this.doc.readyState === 'loading') {
-        this.doc.addEventListener('DOMContentLoaded', this.onDomReady, { once: true });
-      }
-    } catch {
-      /* ignore */
-    }
-    const observeTarget = this.doc.body ?? this.doc.documentElement;
-    if (observeTarget && typeof MutationObserver !== 'undefined') {
-      try {
-        this.titleObserver = new MutationObserver(() => {
-          if (this.disposed) return;
-          if (!this.titleCta || !this.titleCta.isConnected) this.tryInjectTitleCta();
-        });
-        this.titleObserver.observe(observeTarget, { childList: true, subtree: true });
-      } catch {
-        /* ignore */
-      }
-    }
-    if (typeof ResizeObserver !== 'undefined') {
-      try {
-        this.titleResizeObserver = new ResizeObserver(() => {
-          if (this.titleScreen && this.titleScreen.isConnected) this.updateTitleCtaLayout(this.titleScreen);
-        });
-      } catch {
-        this.titleResizeObserver = null;
-      }
-    }
-  }
-
-  private buildTitleCta(): HTMLButtonElement {
-    const btn = this.doc.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ok-title-cta';
-    btn.setAttribute('data-testid', 'btn-operation-kickflip');
-    btn.setAttribute('data-ok-title-cta', '');
-    btn.setAttribute('aria-label', 'OPERATION KICKFLIP — LAND TRICKS. SAVE AMERICA.');
-    btn.setAttribute('aria-haspopup', 'dialog');
-    btn.innerHTML =
-      `<span class="ok-title-cta__burst" aria-hidden="true">${starburstSvg({ spikes: 16, className: 'ok-title-cta__burst-svg' })}<b>NEW!</b></span>` +
-      `<span class="ok-title-cta__copy">` +
-      `<span class="ok-title-cta__kicker"><i></i>GRIPTAPE PRESENTS · ISSUE #02<i></i></span>` +
-      `<span class="ok-title-cta__title">` +
-      `<span class="ok-title-cta__op">OPERATION KICKFLIP</span> ` +
-      `<span class="ok-title-cta__dash">—</span> ` +
-      `<span class="ok-title-cta__tag">LAND TRICKS. SAVE AMERICA.</span>` +
-      `</span>` +
-      `</span>` +
-      `<span class="ok-title-cta__go" aria-hidden="true">${uiIconSvg('arrow')}</span>`;
-    btn.addEventListener('click', () => {
-      if (this.disposed) return;
-      this.playCue('ui_open');
-      this.openModeSelect();
-    });
-    return btn;
-  }
-
-  private tryInjectTitleCta(): void {
-    if (this.disposed) return;
-    let screen: HTMLElement | null = null;
-    try {
-      screen = this.doc.querySelector<HTMLElement>('[data-testid="screen-title"]');
-    } catch {
-      screen = null;
-    }
-    if (!screen) return;
-
-    let cta = screen.querySelector<HTMLButtonElement>('[data-ok-title-cta]');
-    if (!cta) {
-      cta = this.buildTitleCta();
-      const menu = screen.querySelector<HTMLElement>('.title-menu');
-      const ctaRow = menu?.querySelector<HTMLElement>('.title-cta');
-      if (menu && ctaRow && ctaRow.parentElement === menu) {
-        // Sit right under the primary Free Skate CTA and above the secondary grid.
-        menu.insertBefore(cta, ctaRow.nextSibling);
-      } else if (menu) {
-        menu.insertBefore(cta, menu.firstChild);
-      } else {
-        cta.classList.add('is-floating');
-        (screen.querySelector<HTMLElement>('.title-hero') ?? screen).appendChild(cta);
-      }
-    }
-    if (this.titleScreen !== screen) {
-      try {
-        this.titleResizeObserver?.disconnect();
-        this.titleResizeObserver?.observe(screen);
-      } catch {
-        /* ignore */
-      }
-      this.titleScreen = screen;
-    }
-    this.titleCta = cta;
-    this.updateTitleCtaLayout(screen);
-  }
-
-  private updateTitleCtaLayout(screen: HTMLElement): void {
-    if (!this.titleCta) return;
-    let width = 1280;
-    let height = 720;
-    try {
-      const rect = screen.getBoundingClientRect();
-      width = rect.width || this.win.innerWidth || 1280;
-      height = rect.height || this.win.innerHeight || 720;
-    } catch {
-      /* ignore */
-    }
-    const compact = width < 1080 || height < 690;
-    if (this.titleCta.classList.contains('is-compact') !== compact) {
-      this.titleCta.classList.toggle('is-compact', compact);
-    }
   }
 
   // =========================================================================

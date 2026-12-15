@@ -349,6 +349,7 @@ export function normalizeMenuData(raw: Partial<UiMenuData> | null | undefined): 
     : null;
 
   return {
+    hunt: raw.hunt,
     challenges,
     progression,
     districts,

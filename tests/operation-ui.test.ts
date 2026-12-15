@@ -1016,8 +1016,8 @@ describe('OperationUI module (DOM-free import & contract guards)', () => {
     expect(uiSource).toContain('`garage-station-${st.id}`');
     expect(uiSource).toContain('data-testid="garage-upgrade-${escapeHtml(u.id)}"');
     expect(uiSource).toContain('data-testid="ability-${id}"');
-    expect(uiSource).toContain("'btn-operation-kickflip'");
-    expect(uiSource).toContain('OPERATION KICKFLIP — LAND TRICKS. SAVE AMERICA.');
+    // TitleScreen owns the menu button; OperationUI keeps a reference for focus return.
+    expect(uiSource).toContain('[data-testid="btn-operation-kickflip"]');
     expect(uiSource).toContain('data-testid="result-next"');
     expect(uiSource).toContain('data-testid="result-retry"');
     expect(uiSource).toContain('data-testid="result-continue"');
@@ -1033,7 +1033,7 @@ describe('OperationUI module (DOM-free import & contract guards)', () => {
     expect(cssSource).toMatch(/\.ok-root \[hidden\]\s*\{[^}]*display:\s*none\s*!important/);
     expect(cssSource).toContain('@media (prefers-reduced-motion: reduce)');
     expect(cssSource).toContain('.ok-comic-wipe');
-    expect(cssSource).toContain('.ok-title-cta');
+    expect(cssSource).toContain('.ok-modecard');
     expect(cssSource).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
     expect(cssSource).not.toContain('@import');
   });

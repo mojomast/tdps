@@ -85,6 +85,11 @@ export class SettingsStore implements SettingsStoreLike {
     return this.settings;
   }
 
+  /** Choose a conservative initial preset without overwriting a saved preference. */
+  useSoftwareDefaults(): void {
+    if (!this.load()?.quality) this.settings = { ...this.settings, quality: 'low' };
+  }
+
   set<K extends keyof GameSettings>(key: K, value: GameSettings[K]): void {
     if (this.settings[key] === value) return;
     this.settings = sanitize({ ...this.settings, [key]: value });

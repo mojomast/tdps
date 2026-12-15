@@ -810,7 +810,7 @@ export interface HudState {
 export type BailReason = 'impact' | 'rotation' | 'balance' | 'manual' | 'grind' | 'outofbounds' | 'fall';
 
 export type GameEvent =
-  | { type: 'game:started'; mode: 'free' | 'tutorial' | 'challenge' | 'replay'; challengeId?: string }
+  | { type: 'game:started'; mode: 'free' | 'tutorial' | 'challenge' | 'hunted' | 'replay'; challengeId?: string }
   | { type: 'game:paused' }
   | { type: 'game:resumed' }
   | { type: 'district:entered'; districtId: DistrictId; name: string }
@@ -965,6 +965,7 @@ export interface ChallengeCard {
 }
 
 export interface UiMenuData {
+  hunt?: { result: 'escaped' | 'caught' | null; seconds: number; repelled: number; lives: number };
   challenges: ChallengeCard[];
   progression: ProgressionView;
   districts: { id: DistrictId; name: string; tagline: string }[];
@@ -979,6 +980,8 @@ export interface UiMenuData {
 
 /** Calls from the UI layer into the game. Implemented by Game. */
 export interface UiBridge {
+  startHunted(): void;
+  openOperation(): void;
   startFreeSkate(): void;
   startTutorial(): void;
   startChallenge(id: string): void;

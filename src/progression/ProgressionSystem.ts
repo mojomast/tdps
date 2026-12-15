@@ -7,6 +7,7 @@ import type {
   WheelOption,
 } from '../contracts';
 import { SCORING } from '../config/tuning';
+import { buildChallengeDefinitions } from '../challenges/definitions';
 import { clamp01 } from '../core/math';
 import { ACHIEVEMENT_DEFS, DECK_SKINS, WHEEL_OPTIONS } from './DeckSkins';
 import type { AchievementDef } from './DeckSkins';
@@ -17,8 +18,16 @@ export const SAVE_VERSION = 1;
 export const SAVE_INTERVAL_SECONDS = 5;
 export const MAX_LEVEL = 100;
 
+const timedIds = new Set(buildChallengeDefinitions()
+  .filter(def => def.kind === 'race' || def.kind === 'line').map(def => def.id));
+
+function mergeBest(id: string, best: number, value: number): number {
+  const next = safeNonNegative(value);
+  return timedIds.has(id) && best && next ? Math.min(best, next) : Math.max(best, next);
+}
+
 export interface ProgressionChallengeState {
-  /** Best recorded value. Race/line callers should normalise to higher-is-better. */
+  /** Fastest seconds for lines and races; highest metric for all other goals. */
   best: number;
   /** Unix timestamp in milliseconds. */
   completedAt?: number;
@@ -344,8 +353,7 @@ export class ProgressionSystem {
    * Merge challenge progress supplied by ChallengeSystem/Game.
    *
    * - `completedAt` is never downgraded; the first recorded timestamp wins.
-   * - `best` is merged with `max()`. Race/line callers should convert times to
-   *   a higher-is-better value (or accept that the slower stored time wins).
+   * - Unset times (zero) cannot replace a recorded finish.
    * - `collected` arrays are unioned per challenge id.
    * - No XP is granted here; `challenge:completed` events own the one-time XP.
    */
@@ -357,7 +365,7 @@ export class ProgressionSystem {
       const id = sanitizeId(entry?.id);
       if (!id) continue;
       const existing = this.state.challenges[id];
-      const best = Math.max(existing?.best ?? 0, safeNonNegative(entry.best));
+      const best = mergeBest(id, existing?.best ?? 0, entry.best);
       let completedAt = existing?.completedAt;
       const incomingAt = safeTimestamp(entry.completedAt);
       if (incomingAt !== undefined) {
@@ -575,7 +583,7 @@ export class ProgressionSystem {
 
     const existing = this.state.challenges[challengeId];
     const firstCompletion = existing?.completedAt === undefined;
-    const best = Math.max(existing?.best ?? 0, safeNonNegative(score));
+    const best = mergeBest(challengeId, existing?.best ?? 0, score);
     const completedAt = existing?.completedAt ?? Date.now();
     this.state.challenges[challengeId] = { best, completedAt };
 

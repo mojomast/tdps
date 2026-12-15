@@ -39,6 +39,8 @@ import { clamp, clamp01, v3Clone } from './core/math';
 import { RapierPhysics } from './physics/RapierPhysics';
 import { PhysicsDebugView } from './physics/PhysicsDebug';
 import { DynamicProps } from './physics/DynamicProps';
+import { Pursuit } from './hunted/Pursuit';
+import { HuntView } from './hunted/HuntView';
 import { OperationKickflip, type OperationContext } from './operation/OperationKickflip';
 import { InputManager } from './input/InputManager';
 import { FirstPersonCamera } from './camera/FirstPersonCamera';
@@ -63,7 +65,7 @@ import { GameUI } from './ui/GameUI';
 import type { DebugSnapshot, GriptapeDebugApi } from './debug/types';
 
 type Flow = 'loading' | 'title' | 'playing' | 'paused' | 'replay';
-type GameMode = 'free' | 'tutorial' | 'challenge';
+type GameMode = 'free' | 'tutorial' | 'challenge' | 'hunted';
 type PauseScreen = 'pause' | 'challenges' | 'settings' | 'controls' | 'customize' | 'credits';
 
 const VERSION = '1.0.0';
@@ -79,6 +81,7 @@ export class Game {
   private readonly errors: string[] = [];
 
   private renderer!: THREE.WebGLRenderer;
+  private softwareRendering = false;
   private scene!: THREE.Scene;
   private lighting!: LightingSystem;
   private perf!: PerformanceMonitor;
@@ -86,6 +89,9 @@ export class Game {
   private physicsDebug!: PhysicsDebugView;
   private dynamicProps!: DynamicProps;
   private operation!: OperationKickflip;
+  private hunt: Pursuit | null = null;
+  private huntView: HuntView | null = null;
+  private previousCamera: 'first' | 'third' | null = null;
   private world!: WorldRuntime;
 
   private audio!: AudioSystem;
@@ -176,6 +182,11 @@ export class Game {
       stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const driver = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    this.softwareRendering = /swiftshader|llvmpipe|software rasterizer|softpipe/i.test(driver);
+    if (this.softwareRendering) this.settings.useSoftwareDefaults();
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     applyQualityToRenderer(this.renderer, this.settings.get().quality);
@@ -340,6 +351,7 @@ export class Game {
   private registerEventHandlers(): void {
     this.events.on('trick:completed', (e) => {
       if (this.flow === 'playing') {
+        if (e.category === 'flip' || e.category === 'grab') this.hunt?.rewardTrick();
         this.pendingLabels.push(`${e.name} +${Math.round(e.points)}`);
         this.trickFeed.push({
           id: e.trickId || `${e.definitionId}:${this.simTick}`,
@@ -362,6 +374,7 @@ export class Game {
       if (this.flow === 'playing') this.pendingLabels.push(`BAILED -${Math.round(e.points)}`);
     });
     this.events.on('player:land', (e) => {
+      if (e.clean && e.airTime > 0.35) this.hunt?.recharge(1);
       if (this.flow === 'playing' && e.clean && e.airTime > 0.55) {
         this.pendingLabels.push(e.airTime > 1.1 ? 'BIG AIR' : 'CLEAN LANDING');
       }
@@ -420,6 +433,7 @@ export class Game {
       if (e.reason === 'fall' && this.flow === 'playing') {
         const st = this.controller.getState();
         this.cameraRig.snapTo(st, st.yaw);
+        this.thirdCamera.snapTo(st, st.yaw);
       }
     });
     this.events.on('ui:toast', (e) => {
@@ -428,8 +442,8 @@ export class Game {
     this.lastQuality = this.settings.get().quality;
     this.settings.subscribe((next) => {
       if (this.renderer && next.quality !== this.lastQuality) {
-        this.lastQuality = next.quality;
         this.applyQuality(next.quality);
+        this.lastQuality = next.quality;
       }
     });
     this.events.on('district:entered', () => this.refreshMenuData());
@@ -530,7 +544,9 @@ export class Game {
     const w = Math.max(320, window.innerWidth);
     const h = Math.max(240, window.innerHeight);
     const preset = getQualityPreset(this.settings.get().quality);
-    const ratio = Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap);
+    // Keep the UI at native resolution while limiting software rasterization work.
+    const limit = this.softwareRendering && !preset.shadows ? Math.min(1, 640 / w, 420 / h) : preset.pixelRatioCap;
+    const ratio = Math.min(window.devicePixelRatio || 1, limit);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.cameraRig.resize(w, h);
@@ -690,13 +706,14 @@ export class Game {
           if (!blocked) this.updateRideCamera(rawDt, interp.player, interp.board);
           this.rig.update(rawDt, interp.player, interp.board, alpha);
           this.dynamicProps.updateVisuals();
+          this.huntView?.update(interp.player, this.cameraRig.camera, !!this.lastInput.gamepadActive);
           this.operation?.frameUpdate(rawDt, interp.player, interp.board, this.cameraRig.camera);
           this.effects.update(rawDt, interp.player, interp.board, this.cameraRig.camera);
           this.updateAudio(rawDt, interp.player);
           this.lighting.update(rawDt, this.cameraRig.camera, interp.player.position, this.simTime);
           this.challengeMarkers.update(
             rawDt,
-            this.visibleChallengeMarkers(this.challenges.getWorldMarkers(), interp.player.position),
+            this.hunt ? [] : this.visibleChallengeMarkers(this.challenges.getWorldMarkers(), interp.player.position),
             this.simTime,
           );
           this.lastHud = this.buildHudState(this.perf.getSnapshot().fps);
@@ -704,6 +721,11 @@ export class Game {
           this.renderer.render(this.scene, this.cameraRig.camera);
         }
       } else if (this.flow === 'title') {
+        // The illustrated menu covers the entire canvas. Don't draw the city behind it.
+        if (this.ui.getScreen() === 'title' && !this.operation.isBlockingOverlay()) {
+          this.ui.update(rawDt, this.lastHud);
+          return;
+        }
         this.orbitElapsed += rawDt;
         if (!this.titleOrbitInitialised) {
           this.titleOrbitInitialised = true;
@@ -828,21 +850,21 @@ export class Game {
       this.pauseGame('pause');
       return;
     }
-    if (snapshot.pressed.has('challenges')) {
+    if (!this.hunt && snapshot.pressed.has('challenges')) {
       this.pauseGame('challenges');
       return;
     }
-    if (snapshot.pressed.has('replay')) {
+    if (!this.hunt && snapshot.pressed.has('replay')) {
       this.startReplay();
       return;
     }
-    if (snapshot.pressed.has('placeMarker')) {
+    if (!this.hunt && snapshot.pressed.has('placeMarker')) {
       this.placeMarker();
     }
-    if (snapshot.pressed.has('returnMarker') && !this.operation?.isOperationMode()) {
+    if (!this.hunt && snapshot.pressed.has('returnMarker') && !this.operation?.isOperationMode()) {
       this.returnMarker();
     }
-    if (snapshot.pressed.has('tutorial') && !this.operation?.isOperationMode()) {
+    if (!this.hunt && snapshot.pressed.has('tutorial') && !this.operation?.isOperationMode()) {
       this.restartTutorial();
     }
 
@@ -858,6 +880,19 @@ export class Game {
     this.dynamicProps.step(PHYSICS.fixedDt, player);
     // OPERATION KICKFLIP systems (combat, enemies, campaign, style, etc.).
     this.operation?.stepFixed(PHYSICS.fixedDt, player, board, snapshot);
+    if (this.hunt) {
+      const run = this.hunt;
+      const move = snapshot.pressed.has('placeMarker') ? 'shotgun'
+        : snapshot.pressed.has('replay') || snapshot.pressed.has('challenges') ? 'molotov'
+        : snapshot.pressed.has('returnMarker') ? 'pulse' : undefined;
+      if (snapshot.pushAxis || snapshot.pressed.has('push') || snapshot.actions.jump || player.speed > 1 || move) run.started = true;
+      const lives = run.lives;
+      run.step(PHYSICS.fixedDt, player, move);
+      if (run.pulse && run.pulseAge === 0) this.audio.playCue('checkpoint', 1);
+      if (run.blast?.age === 0) this.audio.playCue('bail', 1.2);
+      if (run.flames?.age === 0) this.audio.playCue('slide', 1.1);
+      if (lives > run.lives) this.audio.playCue('bump', 1);
+    }
 
     // Feed rolling distance to progression (grind distance is counted by grind:end events).
     const rollDelta = player.distance - this.lastRollDistance;
@@ -898,6 +933,7 @@ export class Game {
 
     this.simTick += 1;
     this.simTime += PHYSICS.fixedDt;
+    if (this.hunt?.result) this.pauseGame();
   }
 
   private sessionTick(dt: number): void {
@@ -929,6 +965,7 @@ export class Game {
   // =========================================================================
 
   private enterTitle(initial = false): void {
+    this.endHunt();
     if (!initial) this.operation?.deactivate();
     if (this.flow === 'replay') {
       this.replay.stop();
@@ -962,6 +999,8 @@ export class Game {
   }
 
   private beginPlay(spawn: SpawnPose, mode: GameMode, challengeId: string | null): void {
+    const wasPaused = this.flow === 'paused';
+    if (mode !== 'hunted') this.endHunt();
     this.mode = mode;
     this.activeChallengeId = challengeId;
     this.scoring.resetRun();
@@ -971,6 +1010,15 @@ export class Game {
     this.controller.reset(spawn, { emit: false });
     this.rig.reset();
     const ps = this.controller.getState();
+    if (mode === 'hunted') {
+      this.huntView?.dispose();
+      this.hunt = new Pursuit(this.physics, ps);
+      this.huntView = new HuntView(this.hunt, this.scene, this.uiRoot);
+      if (!this.previousCamera) {
+        this.previousCamera = this.cameraView;
+        this.cameraView = 'third';
+      }
+    }
     this.lastRollDistance = ps.distance;
     this.cameraRig.snapTo(ps, spawn.yaw);
     this.thirdCamera.snapTo(ps, spawn.yaw);
@@ -990,6 +1038,7 @@ export class Game {
     const district = spawn.districtId ?? this.world.getDistrictAt(spawn.position) ?? this.currentDistrict;
     this.setDistrict(district, true);
     this.events.emit('game:started', { mode, challengeId: challengeId ?? undefined });
+    if (wasPaused) this.events.emit('game:resumed');
     this.events.emit('player:spawned', {
       spawnId: `${mode}:spawn`,
       position: v3Clone(ps.position),
@@ -1007,6 +1056,21 @@ export class Game {
     this.pointerLockEverRequested = true;
     this.input.requestPointerLock();
     this.refreshMenuData();
+  }
+
+  private endHunt() {
+    this.huntView?.dispose();
+    this.huntView = null;
+    this.hunt = null;
+    if (this.previousCamera) this.cameraView = this.previousCamera;
+    this.previousCamera = null;
+  }
+
+  startHunted(): void {
+    this.operation.deactivate();
+    this.tutorial.stop();
+    this.session.clear();
+    this.beginPlay(this.world.mainSpawn, 'hunted', null);
   }
 
   startFreeSkate(): void {
@@ -1114,6 +1178,7 @@ export class Game {
 
   resumeGame(): void {
     if (this.flow !== 'paused') return;
+    if (this.hunt?.result) return this.returnToTitle();
     this.flow = 'playing';
     this.accumulator = 0;
     this.lastInput = emptyInputSnapshot(this.simTick, this.simTime);
@@ -1133,6 +1198,7 @@ export class Game {
 
   restartRun(): void {
     if (this.flow === 'loading' || this.flow === 'title' || this.flow === 'replay') return;
+    if (this.hunt) return this.startHunted();
     const challengeId = this.activeChallengeId;
     const wasTutorial = this.tutorial.isActive();
     if (challengeId) {
@@ -1176,7 +1242,7 @@ export class Game {
   }
 
   placeMarker(): void {
-    if (this.flow !== 'playing') return;
+    if (this.flow !== 'playing' || this.hunt) return;
     const ps = this.controller.getState();
     if (!ps.grounded && ps.mode !== 'manual') {
       this.ui.toast('Land before planting a marker.', 'info', 1.8);
@@ -1195,7 +1261,7 @@ export class Game {
   }
 
   returnMarker(): void {
-    if (this.flow !== 'playing') return;
+    if (this.flow !== 'playing' || this.hunt) return;
     const active = this.session.getActive();
     if (!active) {
       this.ui.toast('No session marker yet — press T to place one.', 'info', 2.4);
@@ -1205,6 +1271,7 @@ export class Game {
     if (!spawn) return;
     this.controller.reset(spawn, { emit: false, preserveRun: true });
     this.cameraRig.snapTo(this.controller.getState(), spawn.yaw);
+    this.thirdCamera.snapTo(this.controller.getState(), spawn.yaw);
     this.session.notifyReturned(active);
     this.cancelActiveComboOnTeleport();
     if (spawn.districtId) this.setDistrict(spawn.districtId);
@@ -1225,6 +1292,7 @@ export class Game {
   }
 
   fastTravel(districtId: DistrictId): void {
+    if (this.hunt) return;
     if (this.flow === 'loading') return;
     if (this.activeChallengeId) {
       this.ui.toast('Finish or cancel the active challenge before travelling.', 'warning', 2.8);
@@ -1257,6 +1325,7 @@ export class Game {
   // =========================================================================
 
   startReplay(): boolean {
+    if (this.hunt) return false;
     if (this.flow !== 'playing') return false;
     if (!this.replay.canReplay()) {
       this.ui.toast('Ride for a second first — the tape is still blank.', 'info', 2.4);
@@ -1443,7 +1512,7 @@ export class Game {
     }
     this.cameraView = next;
     try {
-      safeStorage()?.setItem('griptape:cameraView', next);
+      if (!this.hunt) safeStorage()?.setItem('griptape:cameraView', next);
     } catch {
       /* ignore storage errors */
     }
@@ -1619,6 +1688,7 @@ export class Game {
     }
     const currentTrack = this.audio.getCurrentTrack();
     return {
+      hunt: this.hunt ? { result: this.hunt.result, seconds: this.hunt.time, repelled: this.hunt.repelled, lives: this.hunt.lives } : undefined,
       challenges: cards,
       progression: view,
       districts: DISTRICTS.map((d) => ({ id: d.id, name: d.name, tagline: d.tagline })),
@@ -1700,6 +1770,8 @@ export class Game {
 
   private makeBridge(): UiBridge {
     return {
+      startHunted: () => this.startHunted(),
+      openOperation: () => this.operation.openModeSelect(),
       startFreeSkate: () => this.startFreeSkate(),
       startTutorial: () => this.startTutorial(),
       startChallenge: (id) => {
@@ -1949,6 +2021,7 @@ export class Game {
   // =========================================================================
 
   dispose(): void {
+    this.endHunt();
     window.removeEventListener('resize', this.onResizeBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
@@ -2016,5 +2089,3 @@ function cloneBoard(b: Readonly<BoardState>): BoardState {
     quaternion: { ...b.quaternion },
   };
 }
-
-

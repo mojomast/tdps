@@ -1,4 +1,5 @@
 import './base.css';
+import '@fontsource/anton/latin-400.css';
 import './styles.css';
 import './overrides.css';
 import { Game } from './Game';

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 720">
+<defs>
+  <pattern id="checks" width="47" height="47" patternUnits="userSpaceOnUse" patternTransform="rotate(-26)">
+    <rect width="47" height="47" fill="#e83c21"/><path fill="#281920" opacity=".66" d="M0 0h19v47H0z"/><path fill="#1b1821" opacity=".62" d="M0 0h47v19H0z"/>
+    <path fill="#17161c" d="M0 0h19v19H0z"/><path stroke="#ff9956" d="M33 0v47M0 33h47"/><path stroke="#261920" stroke-width="2" d="M24 0v47M0 24h47"/>
+  </pattern>
+  <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="2" cy="2" r="1.45" fill="#15131a"/></pattern>
+  <g id="shoe" stroke="#191720" stroke-linejoin="round">
+    <path fill="#ffebc8" stroke-width="7" d="M4 46Q6 32 37 27L70 7 67-7l17-5 18 18q16 3 28-11l10 7 2 18q9 7 4 37-22 8-90 6Q-4 64 4 46Z"/>
+    <path fill="#151620" stroke="none" d="M6 41q32 13 105 2l-11-6-22 1-18-8 12-8 17 6 26-18-7 16 25-17 1 22 12 1-1 12Q47 58 6 41Z"/>
+    <path fill="none" stroke-width="3" d="M6 53q59 11 141-1M29 30l17 14m0-20 17 9m-10-15 18 9M61 12l18 9M69 6l15 10"/>
+  </g>
+  <g id="truck" stroke="#191720" stroke-width="5">
+    <path fill="#fff2c9" d="M-25 5h50l-14 37h-22z"/><path fill="#94a0a0" d="M-41 30h81v13h-81z"/>
+    <g fill="#ffb121"><ellipse cx="-30" cy="36" rx="15" ry="19"/><ellipse cx="25" cy="38" rx="18" ry="20"/></g>
+    <ellipse cx="29" cy="38" rx="14" ry="18" fill="#ffedb1" stroke-width="3"/><circle cx="30" cy="38" r="5" fill="#161820"/>
+  </g>
+</defs>
+<!-- Motion ticks -->
+<g fill="#191720"><path d="M43 392l33 58-9-37 20 36-7-53-5 19zM20 424l41 35-34-17 7-1zM599 595l105-43-58 30 6-6zM613 612l73-16-18 9 14-1zM493 253l152-30-74 21 9-5zM476 274l101-19-65 19z"/>
+<path fill="#fff2c9" d="M626 630l93-11-42 9 9 2zM512 525l126-43-105 43zM14 465l35 6-21 1zM124 293l34-33-14 25 7-5z"/></g>
+<g stroke="#17151e" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="#19171f">
+<!-- Far arm, open palm and fingers -->
+<path fill="#ea9053" d="M553 136l37-14 25-25 40-12q9 0 5 7l-21 12 52-2q11 3 4 10l-42 5 54 6q11 4 1 10l-56-3 40 17q9 8-4 8l-44-12 26 20q4 8-8 6l-50-30-50 36Z"/>
+<path stroke="none" d="M589 136l26-27 21-6-22 19 20-3-11 9 29 22-40-14-36 24z"/>
+<path fill="url(#checks)" d="M341 115q26-17 74-2l27-1 40 12 39-8 8 6 47-14q-4 30 26 59l-36 21-22 2-27 16-67-5-41-2-33-11-26 18Z"/>
+<path stroke="none" d="M390 153l47 15-18-21 50 29-10-17 21 17-1-27 16 28 17-14-5 17 48-15-15-23 38 22 16-4-35 23-45 19-79-4-54-9-29-42z"/>
+<path fill="#f04b26" d="M551 112l23-7q2 35 31 60l-21 14q-29-27-33-67Z"/>
+<!-- Torso and near sleeve -->
+<path fill="#191720" d="M250 160l79-52q60-3 92 89l45 118-133 51-71-138-30-24Z"/>
+<path fill="#3c3b43" stroke="none" d="M312 199l77 74-54-22 40 41-64-38 36 9z"/>
+<path fill="#f6dab0" stroke="none" d="M307 195l45-12-8 27 18-8-35 56 5-36-16 3z"/>
+<path fill="url(#checks)" d="M325 122q26-36 67-19l24 33 1 22 20 24 4 22 23 25 25 40 43 12 22 29-28-7 46 63-69-12 9 21-54-28q-44-27-62-97l-28-83Z"/>
+<path stroke="none" d="M354 132l43 21-8-21 38 44-26-11 4 23-26-23 61 103-32-23 34 47 38 11-9-17 51 33-24-5 33 25-44-14 18 24-56-18-43-56z"/>
+<path fill="#cf3024" d="M316 121l43-35 35 5 22 43-36-12 18 45-43-21Z"/>
+<path fill="url(#checks)" d="M221 167l33-17 45 45 21 76 30 59-35 13-32-37-15-48-25-26-17-23-13 13-32 28-24-4-61 35-19-44 29-29 59-35 23-4z"/>
+<path stroke="none" d="M149 209l16 15 27-14-6-12 40-27 7 30 21 33-25-18-26 21-38 10-67 33-3-24 58-20zM267 177l47 53 7 37-13-26 11 45-19-25z"/>
+<path fill="#f8ab68" d="M85 231l31 41-24 15-12 35-13 13-15 36q-9 5-9-7l7-28-17 33q-10 3-8-10l12-36-16 22q-14 7-9-9l22-54 20-17-12 1-11 15q-12 6-10-5l13-27 31-8Z"/>
+<path stroke="none" d="M43 295l32-37-12 27 31-19-16 38-30 36 4-20-15 12z"/>
+<path fill="#e54725" d="M70 230l24-9q22 4 33 47l-19 14q-8-27-38-52Z"/>
+<!-- Neck, face, beard and cap -->
+<path fill="#cc7242" d="M281 147l49-76 38 51-7 20-36 39-12-17Z"/>
+<path fill="#fdac67" d="M206 105l17-51 83-4 27 67-26 26-14 26-35 28-27-12-9-20-16-8 2-14-10-8 16-19Z"/>
+<path fill="#c55f38" stroke="none" d="M214 105l35 18-25 12 31 2 6 19 16-12-3-22 23-19-49-24z"/>
+<path d="M303 70l21 11 14 16-4 17 10-2-16 17-14-3 9 9-21 1-7 24-12 9 4 7-24 19-27-3-10-13 3-9 8 6 13-4-15-7-11 2 8-13 22 4 18-15 8-21-14-24Z"/>
+<path fill="#fff1c3" stroke="none" d="M227 119l21 9-10 6-10-5Z"/>
+<path stroke-width="4" d="M229 124l4 4m-11-15 24 13 7-4m-35 11-9 12 14 2m13 15 10 4"/>
+<path fill="#fda25b" stroke-width="4" d="M291 124q-5-21 10-18 15 4-2 25l-7 1m1-17q10-3 4 6"/>
+<path stroke="none" fill="#e69a5b" d="M259 180l16-17-6 13zm-28-9 17 1-5 4z"/>
+<path fill="#fff0cb" d="M298 64q70-57 95-31l-63 62z"/>
+<path fill="#fff1d2" d="M197 99q-1-33 34-60 45-31 86 3 16 12 27 46l-53 20q-42-8-94-9Z"/>
+<path stroke="none" fill="#cda477" d="M250 30q38 3 54 49l-3 18 38-12-20-43-39-17z"/>
+<path fill="none" stroke-width="3" d="M254 30q-33 15-34 47m36-48q39 21 31 68m-88-9 86 6 49-15"/>
+<path d="M216 83q18-35 41 2Z" stroke-width="4"/><path d="M245 24h12"/>
+<!-- Jeans -->
+<path fill="#33465b" d="M350 321l84-39 38 27 26 34 48 43q31 28 19 62l-21 29-3 23-19 20-6 22-25 28-6 23-74-27-2-17 20-31 11-43 17-29-29 2-85-32-79-43-5 35-20 30-8 31-22 19-63-26 5-17 12-26 6-51 19-54q11-55 46-59l35 4 32 18z"/>
+<path stroke="none" d="M138 461l54-4-19-18 33-2-16-6 35-21-36 1 39-20 6-45 19 13-9-20 42 34-21-29 18 4-28-30 50 27-15-27 52 49-20-39 26 8-3-14 73-26-9 13 39-9 20 17-20 9 25-1-30 18 15 10-63-9 65 33-63-14 30 21-50-9 54 36 63 8-46-21 85 16-14-20 48 18-25 4-19 15 17 4-31 18 42-13-28 32-23 9 19 7-43 17 29 3-26 9 26 7-21 18-13 33-75-32 19-34 11-42 8-19 16-13-36-5-92-32-72-43-7 31-27 49 4 10-32 38z"/>
+<path fill="#60748a" stroke="none" d="M157 423l15-101q14-72 59-59l28 9-51 9 34 20-38-4-20 51 3-44-13 46zM309 302l-40-22 31 7 48 27zM493 359l49 32 17 25-25-10zM441 497l13-46 41-14-34 27z"/>
+<path fill="url(#dots)" stroke="none" d="M181 368l27-65 90 32 58 56-105-39-48 47zM385 337l91 19 65 58-128-22z"/>
+<path stroke="#d07b48" fill="none" stroke-width="2" d="M164 408l28-93 10-13m120 49 62 58 59 16m-7 121 34-66 35-33"/>
+<path fill="#263446" d="M137 432l94 23-8 35-95-31Z M411 524l87 39-13 30-93-36Z"/>
+<use href="#shoe" transform="translate(75 400) rotate(5)" stroke-width="0"/>
+<use href="#shoe" transform="translate(352 500) rotate(9)" stroke-width="0"/>
+<!-- Kicked deck -->
+<g transform="rotate(16 312 555)">
+  <path fill="#dd6130" d="M48 506q8-31 101 5l43 11 283 3 95-25q55-5 56 20l-32 39-95 20-301-5-106-19Z"/>
+  <path fill="#21afa7" d="M51 508q8-16 65 4l64 24 300 1 84-22q75-18 59 14l-23 26q-18 23-83 32l-342-2q-65-5-109-44Z"/>
+  <path stroke="none" d="M56 514l92 35-49-10 48 23-31-5 29 18-49-19-30-22zm146 63 47-38 19 1-31 38zm49 4 38-40h19l-30 40zm41-1 36-40 16 1-34 41zm53 1 41-40h29l-38 40zm169-3 91-43-67 11 81-23-20 30-50 21z"/>
+  <path fill="#ffba24" stroke-width="4" d="M286 560l76-31-17 22 46-5-84 37 20-26Z"/>
+  <use href="#truck" transform="translate(178 555)"/><use href="#truck" transform="translate(492 555)"/>
+</g>
+</g>
+</svg>

@@ -20,7 +20,7 @@ import type { OperationDebugState } from '../operation/OperationKickflip';
 export interface DebugSnapshot {
   ready: boolean;
   flow: 'loading' | 'title' | 'playing' | 'paused' | 'replay';
-  mode: 'free' | 'tutorial' | 'challenge';
+  mode: 'free' | 'tutorial' | 'challenge' | 'hunted';
   screen: string;
   tick: number;
   simTime: number;
